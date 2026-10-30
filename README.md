@@ -6,7 +6,7 @@
 **Firefox 上的 ChatGPT 訊息佇列助手**  
 先排好提示詞，等待上一則回覆真正完成後，再安全地自動送出下一則。
 
-[![Version](https://img.shields.io/badge/version-0.9.10-2f81f7)](#版本資訊)
+[![Version](https://img.shields.io/badge/version-0.9.11-2f81f7)](#版本資訊)
 [![Firefox Add-ons](https://img.shields.io/badge/Firefox%20Add--ons-Install-FF7139?logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)
 [![Firefox](https://img.shields.io/badge/Firefox-140%2B-FF7139?logo=firefoxbrowser&logoColor=white)](#安裝)
 [![Manifest](https://img.shields.io/badge/Manifest-V3-555)](./manifest.json)
@@ -69,6 +69,14 @@ flowchart LR
 特別是在程式開發、工具執行或長回答中，ChatGPT 有時會先恢復 Send 按鈕，但背景工作仍在繼續。v0.8.6 加入更保守的完成判定，降低下一則訊息提早打斷工作的風險。
 
 ---
+
+## v0.9.11 自訂提示語備份入口與資料保護
+
+「匯出與轉移」打開後，**匯入 JSON** 與 **匯出 JSON** 會直接出現在「自訂提示語」區塊，不必先新增提示語或進入管理視窗；即使清單是空的，也能直接匯入既有備份。
+
+- 匯入仍採用依提示語 ID 合併的方式，不會清空備份中沒有的既有提示語。
+- 保留原本的 Firefox 本機儲存鍵 `cqs_saved_prompts_v1` 與 Gecko 擴充功能 ID，沒有更換提示語資料庫或清除舊資料。
+- 若 Firefox 暫時無法讀取本機提示語，介面會暫停新增、匯入與匯出並提供重新載入，不會把讀取失敗誤認為空清單後覆蓋舊資料。
 
 ## v0.9.10 重新整理後的佇列恢復修正
 
@@ -211,7 +219,7 @@ ChatGPT Queue Sender 已正式上架 Firefox Add-ons，可直接從 Mozilla 官�
 
 **[🦊 前往 Firefox Add-ons 安裝 ChatGPT 佇列發送/批次發送](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)**
 
-本 repository 目前的原始碼版本為 **v0.9.10**。這次 v0.9.10 XPI 尚未提交 Mozilla 審核，因此官方商店公開版可能落後；請以 Firefox Add-ons 頁面實際顯示的版本為準。
+本 repository 目前的原始碼版本為 **v0.9.11**。這次 v0.9.11 XPI 尚未提交 Mozilla 審核，因此官方商店公開版可能落後；請以 Firefox Add-ons 頁面實際顯示的版本為準。
 
 安裝後開啟或重新整理：
 
@@ -609,14 +617,15 @@ npm run lint:amo
 
 ## 版本資訊
 
-目前版本：**v0.9.10**
+目前版本：**v0.9.11**
 
 Firefox Add-ons：**已正式上架** — [前往官方商店安裝](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)
 
-目前 repository / source 為 **v0.9.10**；此版本尚未提交 Mozilla 審核，商店版請以官方頁面顯示的版本為準。
+目前 repository / source 為 **v0.9.11**；此版本尚未提交 Mozilla 審核，商店版請以官方頁面顯示的版本為準。
 
 近期重點：
 
+- **v0.9.11** — 匯入／匯出直接顯示於自訂提示語主畫面；保護既有本機提示語，避免儲存讀取失敗時覆蓋資料
 - **v0.9.10** — 修正頁面重新整理後已完成回覆的佇列恢復判斷，避免佇列卡住或重複發送
 - **v0.9.9** — 修正頂部匯出按鈕無法點擊與窄視窗隱藏；改用獨立高層級浮層，並保留 36px 精簡圖示
 - **v0.9.8** — Export & Transfer 整合至 ChatGPT 頂部標題列；淺色／深色主題即時同步至相關介面
@@ -646,9 +655,9 @@ Firefox Add-ons：**已正式上架** — [前往官方商店安裝](https://add
 
 ## English Summary
 
-**ChatGPT Queue Sender v0.9.10** is a local-first Firefox extension for the ChatGPT web interface. It is officially available on [Firefox Add-ons](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/) and adds a conversation-scoped prompt queue, automatic retry for visible ChatGPT generation errors, reusable saved prompts with JSON backup/import, completion alerts, Markdown export, a Beta ZIP conversation archive with selected attachments, and handoff tools.
+**ChatGPT Queue Sender v0.9.11** is a local-first Firefox extension for the ChatGPT web interface. It is officially available on [Firefox Add-ons](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/) and adds a conversation-scoped prompt queue, automatic retry for visible ChatGPT generation errors, reusable saved prompts with JSON backup/import, completion alerts, Markdown export, a Beta ZIP conversation archive with selected attachments, and handoff tools.
 
-The extension waits for the current ChatGPT response to actually finish before submitting the next queued prompt. v0.9.6 adds bounded automatic retry when ChatGPT exposes an explicit Retry button (up to five attempts per response, at least four seconds apart). v0.9.7 adds full saved-prompt JSON backup and merge-based import. v0.9.8 introduced top-header placement and live light/dark theme synchronization. v0.9.9 keeps the control clickable in an independent top-layer overlay and preserves a compact icon at narrow viewport widths. v0.9.10 fixes queue recovery when a response finishes before the extension resumes after a page refresh.
+The extension waits for the current ChatGPT response to actually finish before submitting the next queued prompt. v0.9.6 adds bounded automatic retry when ChatGPT exposes an explicit Retry button (up to five attempts per response, at least four seconds apart). v0.9.7 adds full saved-prompt JSON backup and merge-based import. v0.9.8 introduced top-header placement and live light/dark theme synchronization. v0.9.9 keeps the control clickable in an independent top-layer overlay and preserves a compact icon at narrow viewport widths. v0.9.10 fixes queue recovery when a response finishes before the extension resumes after a page refresh. v0.9.11 exposes prompt backup/restore directly in the main menu and prevents storage-read failures from overwriting saved prompts.
 
 Key points:
 

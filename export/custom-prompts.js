@@ -16,6 +16,7 @@
     persistChain: Promise.resolve(),
     deferredStorageValue: null,
     loadPromise: null,
+    loadError: null,
     host: null,
   };
 
@@ -55,23 +56,35 @@
   async function loadPrompts() {
     if (state.loaded) return clonePrompts();
     if (state.loadPromise) return state.loadPromise;
+    state.loadError = null;
     state.loadPromise = (async () => {
-      if (!extensionApi?.storage?.local) {
+      try {
+        if (!extensionApi?.storage?.local) {
+          throw new Error("Firefox local storage API is unavailable.");
+        }
+        const result = await extensionApi.storage.local.get(STORAGE_KEY);
+        const storedValue = result?.[STORAGE_KEY];
+        if (storedValue != null && !Array.isArray(storedValue)) {
+          throw new Error("Saved prompt storage has an unexpected format.");
+        }
+        const raw = Array.isArray(storedValue) ? storedValue : [];
+        const normalized = raw.map(normalizePrompt).filter(Boolean);
+        if (normalized.length !== raw.length) {
+          throw new Error("Saved prompt storage contains unreadable entries.");
+        }
+        state.prompts = normalized;
         state.loaded = true;
+        state.loadError = null;
         renderMenu();
         return clonePrompts();
-      }
-      try {
-        const result = await extensionApi.storage.local.get(STORAGE_KEY);
-        const raw = Array.isArray(result?.[STORAGE_KEY]) ? result[STORAGE_KEY] : [];
-        state.prompts = raw.map(normalizePrompt).filter(Boolean);
       } catch (error) {
-        console.warn("[CQS Saved Prompts] Failed to load prompts", error);
-        state.prompts = [];
+        // Fail closed: a storage read/parse problem must never be mistaken for
+        // an empty library, or the next save/import could overwrite existing data.
+        state.loadError = error;
+        console.warn("[CQS Saved Prompts] Failed to load prompts; storage was left untouched.", error);
+        renderMenu();
+        throw error;
       }
-      state.loaded = true;
-      renderMenu();
-      return clonePrompts();
     })();
     try {
       return await state.loadPromise;
@@ -142,7 +155,8 @@
     return existingIndex >= 0 ? state.prompts[existingIndex] : state.prompts.at(-1);
   }
 
-  function exportPrompts() {
+  async function exportPrompts() {
+    if (!state.loaded) await loadPrompts();
     const payload = { format: "cqs-saved-prompts", version: 1, exportedAt: new Date().toISOString(), prompts: clonePrompts() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -280,6 +294,69 @@
     return button;
   }
 
+  function createPromptTransferControls() {
+    const transfer = document.createElement("div");
+    transfer.className = "cqs-custom-prompt-transfer";
+    transfer.setAttribute("aria-label", tr("提示語備份與還原", "Saved prompt backup and restore"));
+
+    const exportButton = createButton(
+      tr("匯出 JSON", "Export JSON"),
+      "cqs-custom-prompt-transfer-button cqs-custom-prompt-export",
+      tr("下載全部已儲存提示語的 JSON 備份", "Download a JSON backup of all saved prompts"),
+    );
+    exportButton.disabled = !state.loaded;
+    exportButton.addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!state.loaded) return;
+      exportButton.disabled = true;
+      try {
+        const payload = await exportPrompts();
+        showToast(tr("已匯出全部 {count} 則提示語。", "Exported all {count} prompts.", { count: payload.prompts.length }));
+      } catch (error) {
+        showToast(error?.message || tr("無法讀取提示語，匯出已取消；原有資料未變更。", "Could not read saved prompts. Export was cancelled and existing data was left unchanged."));
+      } finally {
+        if (exportButton.isConnected) exportButton.disabled = !state.loaded;
+      }
+    });
+
+    const importButton = createButton(
+      tr("匯入 JSON", "Import JSON"),
+      "cqs-custom-prompt-transfer-button cqs-custom-prompt-import",
+      tr("從 JSON 備份合併還原提示語，不會清空現有內容", "Merge prompts from a JSON backup without clearing existing prompts"),
+    );
+    importButton.disabled = !state.loaded;
+
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.accept = "application/json,.json";
+    fileInput.hidden = true;
+    fileInput.tabIndex = -1;
+    fileInput.setAttribute("aria-hidden", "true");
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      importButton.disabled = true;
+      try {
+        const result = await importPrompts(JSON.parse(await file.text()));
+        showToast(tr("匯入完成：新增 {added} 則、更新 {updated} 則，目前共 {total} 則。", "Import complete: {added} added, {updated} updated, {total} total.", result));
+      } catch (error) {
+        showToast(error?.message || tr("匯入失敗，原有提示語未變更。", "Import failed. Existing prompts were not changed."));
+      } finally {
+        fileInput.value = "";
+        if (importButton.isConnected) importButton.disabled = !state.loaded;
+      }
+    });
+    importButton.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (state.loaded) fileInput.click();
+    });
+
+    transfer.append(exportButton, importButton, fileInput);
+    return transfer;
+  }
+
   function renderMenu(host = state.host) {
     const resolvedHost = host || document.querySelector("[data-cqs-custom-prompt-host]");
     if (!resolvedHost) return false;
@@ -299,19 +376,36 @@
     heading.append(title, count);
 
     const addButton = createButton(tr("＋ 新增", "+ Add"), "cqs-custom-prompts-add", tr("新增自訂提示語", "Add a saved prompt"));
+    addButton.disabled = !state.loaded;
     addButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      openEditor();
+      if (state.loaded) openEditor();
     });
     top.append(heading, addButton);
-    resolvedHost.append(top);
+    resolvedHost.append(top, createPromptTransferControls());
 
     const list = document.createElement("div");
     list.className = "cqs-custom-prompts-list";
     list.setAttribute("role", "list");
 
-    if (!state.loaded) {
+    if (state.loadError) {
+      const error = document.createElement("p");
+      error.className = "cqs-custom-prompts-empty cqs-custom-prompts-load-error";
+      error.textContent = tr("無法讀取 Firefox 中已儲存的提示語。為避免覆蓋原有資料，新增、匯入與匯出暫時停用。", "Saved prompts could not be read from Firefox. Add, import, and export are paused to protect existing data.");
+      const retryButton = createButton(tr("重新載入", "Retry loading"), "cqs-custom-prompts-retry", tr("再次讀取本機已儲存提示語", "Try reading saved prompts again"));
+      retryButton.addEventListener("click", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        retryButton.disabled = true;
+        try {
+          await loadPrompts();
+        } catch (loadError) {
+          showToast(loadError?.message || tr("仍無法讀取提示語；原有資料未變更。", "Saved prompts are still unavailable. Existing data was not changed."));
+        }
+      });
+      list.append(error, retryButton);
+    } else if (!state.loaded) {
       const loading = document.createElement("p");
       loading.className = "cqs-custom-prompts-empty";
       loading.textContent = tr("正在載入提示語……", "Loading saved prompts…");
@@ -364,7 +458,7 @@
     }
     resolvedHost.append(list);
 
-    if (state.prompts.length) {
+    if (state.loaded && state.prompts.length) {
       const manageButton = createButton(tr("管理提示語（{count}）", "Manage prompts ({count})", { count: state.prompts.length }), "cqs-custom-prompts-manage", tr("編輯、刪除或調整提示語順序", "Edit, delete, or reorder saved prompts"));
       manageButton.addEventListener("click", (event) => {
         event.preventDefault();
@@ -473,35 +567,9 @@
       });
     }
 
-    const transfer = ui.createElement("div", { className: "cqs-custom-prompt-transfer" });
-    const exportButton = createButton(tr("匯出所有提示語", "Export all prompts"), "", tr("下載包含全部提示語的 JSON 備份", "Download a JSON backup of every saved prompt"));
-    exportButton.addEventListener("click", () => {
-      exportPrompts();
-      showToast(tr("已匯出全部 {count} 則提示語。", "Exported all {count} prompts.", { count: state.prompts.length }));
-    });
-    const importButton = createButton(tr("匯入提示語", "Import prompts"), "", tr("從 JSON 備份合併匯入提示語", "Merge prompts from a JSON backup"));
-    const fileInput = ui.createElement("input", { type: "file", attrs: { accept: "application/json,.json", hidden: "hidden" } });
-    fileInput.addEventListener("change", async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      try {
-        const result = await importPrompts(JSON.parse(await file.text()));
-        ui.closeModal();
-        showToast(tr("匯入完成：新增 {added} 則、更新 {updated} 則，目前共 {total} 則。", "Import complete: {added} added, {updated} updated, {total} total.", result));
-        openManager();
-      } catch (error) {
-        showToast(error?.message || tr("匯入失敗，原有提示語未變更。", "Import failed. Existing prompts were not changed."));
-      } finally {
-        fileInput.value = "";
-      }
-    });
-    importButton.addEventListener("click", () => fileInput.click());
-    transfer.append(exportButton, importButton, fileInput);
-    wrapper.append(transfer);
-
     ui.openModal({
       title: tr("管理自訂提示語", "Manage saved prompts"),
-      description: tr("提示語數量不設上限；匯入會與現有提示語合併，不會清空原有內容。", "No prompt-count cap. Imports merge with existing prompts and never clear your library."),
+      description: tr("提示語數量不設上限；匯入與匯出可直接在「自訂提示語」區塊操作。", "No prompt-count cap. Import and export are available directly in the Saved Prompts section."),
       content: wrapper,
       actions: [
         { label: tr("關閉", "Close"), onClick: () => ui.closeModal() },
@@ -548,5 +616,5 @@
   });
 
   mount();
-  void loadPrompts();
+  void loadPrompts().catch(() => undefined);
 })();

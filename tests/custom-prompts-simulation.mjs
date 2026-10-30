@@ -16,8 +16,11 @@ class FakeElement {
     this.id = '';
     this.value = '';
     this.disabled = false;
+    this.hidden = false;
     this.tabIndex = -1;
     this.title = '';
+    this.files = [];
+    this.accept = '';
     this._text = '';
   }
   set textContent(value) {
@@ -147,11 +150,33 @@ const api = window.__CQS_CUSTOM_PROMPTS__;
 if (!api) throw new Error('custom prompt API missing');
 if (api.storageKey !== 'cqs_saved_prompts_v1') throw new Error('unexpected storage key');
 
+// The import/export actions must be available from the first-open menu,
+// including when the saved-prompt library is completely empty.
+api.renderMenu(host);
+const emptyTransfer = host.querySelector('.cqs-custom-prompt-transfer');
+if (!emptyTransfer || !host.textContent.includes('匯入 JSON') || !host.textContent.includes('匯出 JSON')) {
+  throw new Error('empty saved-prompt menu does not expose import/export actions');
+}
+const emptyImportButton = emptyTransfer.children.find((child) => child.tagName === 'BUTTON' && child.className.includes('cqs-custom-prompt-import'));
+const emptyFileInput = emptyTransfer.children.find((child) => child.tagName === 'INPUT');
+if (!emptyImportButton || !emptyFileInput || emptyImportButton.disabled) throw new Error('empty-state import control is unavailable');
+emptyFileInput.files = [{
+  async text() {
+    return JSON.stringify({ prompts: [{ id: 'imported-from-empty', title: '空清單還原', text: '從空清單直接匯入成功。' }] });
+  },
+}];
+await emptyImportButton.dispatch('click');
+if (!emptyFileInput.clicked) throw new Error('empty-state import button did not open the file picker');
+await emptyFileInput.dispatch('change');
+if (!api.getPrompts().some(({ id }) => id === 'imported-from-empty')) {
+  throw new Error('importing from the empty menu did not restore a prompt');
+}
+
 const first = await api.savePrompt({ title: '摘要報告', text: '請將目前內容整理成摘要。' });
 const second = await api.savePrompt({ title: '', text: '請檢查以下程式碼\n並提出修正。' });
-if (api.getPrompts().length !== 2) throw new Error('saved prompt count mismatch');
+if (api.getPrompts().length !== 3) throw new Error('saved prompt count mismatch');
 if (second.title !== '請檢查以下程式碼') throw new Error('automatic title generation failed');
-if (!Array.isArray(stored.cqs_saved_prompts_v1) || stored.cqs_saved_prompts_v1.length !== 2) throw new Error('storage persistence failed');
+if (!Array.isArray(stored.cqs_saved_prompts_v1) || stored.cqs_saved_prompts_v1.length !== 3) throw new Error('storage persistence failed');
 
 api.renderMenu(host);
 const rendered = host.textContent;
@@ -167,27 +192,27 @@ if (queueCalls[0].options.kind !== 'saved-prompt' || queueCalls[0].options.promp
 if (!menuClosed) throw new Error('menu was not closed after send');
 
 await api.movePrompt(second.id, -1);
-if (api.getPrompts()[0].id !== second.id) throw new Error('prompt reordering failed');
+if (api.getPrompts()[1].id !== second.id) throw new Error('prompt reordering failed');
 await api.removePrompt(first.id);
-if (api.getPrompts().length !== 1) throw new Error('prompt deletion failed');
+if (api.getPrompts().length !== 2) throw new Error('prompt deletion failed');
 
 for (let index = 0; index < 35; index += 1) {
   await api.savePrompt({ title: `Prompt ${index}`, text: `Content ${index}` });
 }
-if (api.getPrompts().length !== 36) throw new Error('prompt count was unexpectedly capped');
+if (api.getPrompts().length !== 37) throw new Error('prompt count was unexpectedly capped');
 const beforeImport = api.getPrompts();
 const imported = await api.importPrompts({ prompts: [
   { id: beforeImport[0].id, title: 'Updated existing', text: 'Updated content' },
   { id: 'imported-unique', title: 'Imported', text: 'Imported content' },
 ] });
-if (imported.added !== 1 || imported.updated !== 1 || imported.total !== 37) throw new Error('prompt import merge counts mismatch');
+if (imported.added !== 1 || imported.updated !== 1 || imported.total !== 38) throw new Error('prompt import merge counts mismatch');
 if (!api.getPrompts().some(({ id }) => id === beforeImport.at(-1).id)) throw new Error('import removed an unrelated existing prompt');
 if (api.getPrompts()[0].title !== 'Updated existing') throw new Error('matching prompt ID was not updated');
 let invalidImportRejected = false;
 try { await api.importPrompts({ invalid: true }); } catch { invalidImportRejected = true; }
-if (!invalidImportRejected || api.getPrompts().length !== 37) throw new Error('invalid import changed saved prompts');
-const backup = api.exportPrompts();
-if (backup.format !== 'cqs-saved-prompts' || backup.version !== 1 || backup.prompts.length !== 37) throw new Error('export did not include the complete prompt library');
+if (!invalidImportRejected || api.getPrompts().length !== 38) throw new Error('invalid import changed saved prompts');
+const backup = await api.exportPrompts();
+if (backup.format !== 'cqs-saved-prompts' || backup.version !== 1 || backup.prompts.length !== 38) throw new Error('export did not include the complete prompt library');
 
 console.log(JSON.stringify({
   ok: true,

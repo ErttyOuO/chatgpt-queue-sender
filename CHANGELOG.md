@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.11
+
+- Moved saved-prompt JSON import/export controls into the main Saved Prompts section, visible immediately whenever Export & Transfer is opened, including when the library is empty. Users can restore a backup without first creating a prompt.
+- Kept the existing `cqs_saved_prompts_v1` Firefox local-storage key and Gecko extension ID unchanged; this release does not migrate, clear, or rename the saved-prompt library.
+- Changed storage-load failures to fail closed. If Firefox cannot read the existing prompt library or finds malformed stored entries, add/import/export are paused and the UI offers a retry instead of treating the library as empty and risking an overwrite.
+- Added regression tests for importing directly from an empty library, retaining prompts across an extension update, and blocking writes after storage read failures.
+
 ## 0.9.10
 
 - Fixed queue recovery after a page refresh when the submitted assistant response had already finished before the extension resumed. A newly observed assistant turn relative to the saved submission snapshot now counts as evidence of response activity, allowing the completion control or stable-idle fallback to finish the item instead of waiting indefinitely.

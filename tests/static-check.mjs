@@ -27,7 +27,7 @@ const assert = (condition, message) => {
 };
 
 assert(manifest.manifest_version === 3, 'manifest_version must be 3');
-assert(manifest.version === '0.9.10', 'manifest version must be 0.9.10');
+assert(manifest.version === '0.9.11', 'manifest version must be 0.9.11');
 assert(manifest.default_locale === 'en', 'default locale must be English for non-Chinese Firefox locales');
 assert(manifest.name === '__MSG_extensionName__', 'manifest name must use locale messages');
 assert(manifest.description === '__MSG_extensionDescription__', 'manifest description must use locale messages');
@@ -224,7 +224,9 @@ assert(customPromptsJs.includes('cqs_saved_prompts_v1'), 'saved prompt storage k
 assert(customPromptsJs.includes('kind: "saved-prompt"'), 'saved prompts are not routed through the queue API');
 assert(customPromptsJs.includes('navigator.clipboard'), 'saved prompt copy action is missing');
 assert(!customPromptsJs.includes('MAX_PROMPTS'), 'saved prompt count must not have an artificial cap');
-assert(customPromptsJs.includes('function exportPrompts()') && customPromptsJs.includes('function importPrompts(payload)'), 'saved prompt import/export is missing');
+assert(customPromptsJs.includes('async function exportPrompts()') && customPromptsJs.includes('function importPrompts(payload)'), 'saved prompt import/export is missing');
+assert(customPromptsJs.includes('resolvedHost.append(top, createPromptTransferControls())'), 'saved prompt import/export must be available in the first-open menu');
+assert(customPromptsJs.includes('state.loadError') && customPromptsJs.includes('storage was left untouched'), 'saved prompt storage read failures must fail closed');
 assert(backgroundJs.includes('notifications.create'), 'system notification creation is missing');
 assert(backgroundJs.includes('notifications.onClicked.addListener'), 'notification click handling is missing');
 assert(popupJs.includes('ensureNotificationPermission'), 'notification permission compatibility handling is missing');

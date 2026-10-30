@@ -336,6 +336,14 @@ npm run verify
 3. Confirm the badge does not appear beside Markdown export or handoff summary.
 4. Hover the badge and confirm the localized stability notice appears.
 
+## v0.9.11 Saved prompt backup and storage safety
+
+1. Open `匯出與轉移` / `Export & Transfer` with no saved prompts. Confirm `匯入 JSON` and `匯出 JSON` are visible immediately in the Saved Prompts section.
+2. Import a valid prompt backup directly from this empty state without creating a prompt first. Confirm the imported prompts appear in the menu.
+3. Import a backup containing one matching ID and one new ID. Confirm the matching prompt is updated, the new prompt is added, and unrelated existing prompts remain.
+4. Confirm the Firefox storage key remains `cqs_saved_prompts_v1` and an existing prompt remains after an extension update.
+5. Simulate a Firefox local-storage read failure. Confirm add/import/export are disabled, a retry control is shown, and no storage write occurs.
+
 ## v0.9.10 Queue recovery after page refresh
 
 1. Queue a message and let ChatGPT finish the response.

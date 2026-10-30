@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-queue-sender-firefox",
-  "version": "0.9.10",
+  "version": "0.9.11",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,7 +15,7 @@
     "test:structured": "node tests/structured-attachments.mjs",
     "test:react": "node tests/react-button-attachments.mjs",
     "test:scope": "node tests/queue-scope-simulation.mjs",
-    "test:prompts": "node tests/custom-prompts-simulation.mjs",
+    "test:prompts": "node tests/custom-prompts-simulation.mjs && node tests/custom-prompts-storage-safety.mjs",
     "test:prompts-race": "node tests/custom-prompts-race.mjs",
     "test:i18n": "node tests/i18n-simulation.mjs",
     "test:i18n-runtime": "node tests/i18n-runtime-simulation.mjs",
