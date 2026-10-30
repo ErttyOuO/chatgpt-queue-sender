@@ -27,7 +27,7 @@ const assert = (condition, message) => {
 };
 
 assert(manifest.manifest_version === 3, 'manifest_version must be 3');
-assert(manifest.version === '0.9.9', 'manifest version must be 0.9.9');
+assert(manifest.version === '0.9.10', 'manifest version must be 0.9.10');
 assert(manifest.default_locale === 'en', 'default locale must be English for non-Chinese Firefox locales');
 assert(manifest.name === '__MSG_extensionName__', 'manifest name must use locale messages');
 assert(manifest.description === '__MSG_extensionDescription__', 'manifest description must use locale messages');

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.10
+
+- Fixed queue recovery after a page refresh when the submitted assistant response had already finished before the extension resumed. A newly observed assistant turn relative to the saved submission snapshot now counts as evidence of response activity, allowing the completion control or stable-idle fallback to finish the item instead of waiting indefinitely.
+- Strengthened regression fixtures to represent ChatGPT's completed-response copy action and to wait for asynchronous UI refreshes before closing simulated pages.
+- Verified the complete automated suite and AMO lint: all tests pass, with no AMO errors or notices.
+
 ## 0.9.9
 
 - Reworked the header control as an independent fixed overlay aligned to the Share action, keeping it outside ChatGPT's React-owned header subtree so host stacking contexts and rerenders cannot cover or replace it.

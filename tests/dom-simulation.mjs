@@ -258,6 +258,9 @@ async function scenarioStopBeforeSend() {
   await waitFor(() => window.document.querySelector('#cqs-manager [data-cqs-action="continue"]') !== null);
   window.document.querySelector('#cqs-preview-bar [data-cqs-action="open-manager"]').click();
   await waitFor(() => window.document.querySelector('#cqs-manager [data-cqs-action="continue"]')?.hidden === false);
+  // openManager refreshes scheduled items asynchronously. Let its render finish
+  // before closing the JSDOM window so no pending continuation touches a closed document.
+  await wait(50);
   env.dom.window.close();
   return { sent: false };
 }
@@ -338,6 +341,11 @@ async function scenarioRefreshAvoidsDuplicate() {
     priorAssistantBody.dataset.isStreaming = 'false';
     priorAssistantBody.textContent = '先前回覆已完成';
     priorAssistant.appendChild(priorAssistantBody);
+    const priorCopy = env.window.document.createElement('button');
+    priorCopy.type = 'button';
+    priorCopy.dataset.testid = 'copy-turn-action-button';
+    priorCopy.setAttribute('aria-label', 'Copy response');
+    priorAssistant.appendChild(priorCopy);
     env.conversation.appendChild(priorAssistant);
 
     await waitFor(() => env.window.document.querySelector('#cqs-floating-button'));
@@ -526,7 +534,7 @@ async function scenarioLongPressScheduledPanel() {
     panel.querySelector('[data-cqs-schedule-action="create"]').click();
     await waitFor(() => window.mockMessages.some((message) => message.type === 'CQS_SCHEDULE_CREATE'), 3000);
     await waitFor(() => window.mockScheduledItems.length === 1, 3000);
-    if ((input.textContent || '').trim()) throw new Error('composer text was not cleared after scheduling');
+    await waitFor(() => !(input.textContent || '').trim(), 3000);
     if (window.mockScheduledItems[0].text !== '晚上七點要自動發送') throw new Error('scheduled text mismatch');
     await waitFor(() => panel.hidden, 3000);
     const manager = await waitFor(() => {

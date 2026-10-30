@@ -2408,7 +2408,14 @@
       const signatureChanged = Boolean(signature && signature !== lastSignature);
       const assistantAdded = counts.assistant > (submission?.assistantCountBefore || 0);
       const differsFromBefore = Boolean(signature && signature !== String(submission?.assistantSignatureBefore || ""));
-      if (assistantAdded || (signatureChanged && differsFromBefore)) assistantProgressSeen = true;
+      if (assistantAdded || (signatureChanged && differsFromBefore)) {
+        assistantProgressSeen = true;
+        // A refresh may happen after the response has already completed.
+        // In that case there is no longer a stop/streaming indicator to prove
+        // activity, but a new assistant turn relative to the saved submission
+        // snapshot is itself reliable evidence that the response progressed.
+        activitySeen = true;
+      }
       if (signatureChanged) {
         activitySeen = true;
         lastSignature = signature;

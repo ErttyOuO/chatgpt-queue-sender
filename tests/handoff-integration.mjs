@@ -102,6 +102,11 @@ function createDom(storageState = {}) {
       stop.remove();
       assistantBody.dataset.isStreaming = 'false';
       assistantBody.textContent = `Done ${n}`;
+      const copy = window.document.createElement('button');
+      copy.type = 'button';
+      copy.dataset.testid = 'copy-turn-action-button';
+      copy.setAttribute('aria-label', 'Copy response');
+      assistant.appendChild(copy);
       send.hidden = false;
       voice.hidden = false;
       updateSend();

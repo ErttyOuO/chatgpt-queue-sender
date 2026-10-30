@@ -23,7 +23,7 @@ npm run verify
 Run from inside this folder:
 
 ```bash
-zip -X -r ../chatgpt-queue-sender-firefox-v0.9.9-amo.xpi \
+zip -X -r ../chatgpt-queue-sender-firefox-v0.9.10-amo.xpi \
   manifest.json i18n.js background.js content.js content.css \
   _locales export popup icons
 ```
@@ -35,7 +35,7 @@ The XPI archive root must directly contain `manifest.json`; do not zip the paren
 Run from the parent folder. Keep the project folder as the archive's top-level directory, and exclude development or temporary folders:
 
 ```bash
-zip -X -r chatgpt-queue-sender-firefox-v0.9.9-source.zip \
+zip -X -r chatgpt-queue-sender-firefox-v0.9.10-source.zip \
   chatgpt-queue-sender \
   -x '*/.git/*' '*/node_modules/*' '*/dist/*' '*/.tmp.driveupload/*' '*/.tmp.drivedownload/*'
 ```

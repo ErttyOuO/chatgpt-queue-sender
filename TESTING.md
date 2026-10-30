@@ -336,6 +336,14 @@ npm run verify
 3. Confirm the badge does not appear beside Markdown export or handoff summary.
 4. Hover the badge and confirm the localized stability notice appears.
 
+## v0.9.10 Queue recovery after page refresh
+
+1. Queue a message and let ChatGPT finish the response.
+2. Reload the ChatGPT page before the extension has fully removed the completed queue item.
+3. Confirm the extension recognizes the completed assistant turn using the saved submission snapshot and visible response completion control.
+4. Confirm the next queued message is sent exactly once; the previous message must not be sent again.
+5. Confirm the queue becomes empty after all messages complete.
+
 ## v0.9.9 Header clickability and narrow viewport
 
 1. Open ChatGPT at a desktop width and confirm the export control visually aligns between the overflow and Share actions when enough room is available.
