@@ -6,7 +6,7 @@
 **Firefox 上的 ChatGPT 訊息佇列助手**  
 先排好提示詞，等待上一則回覆真正完成後，再安全地自動送出下一則。
 
-[![Version](https://img.shields.io/badge/version-0.9.8-2f81f7)](#版本資訊)
+[![Version](https://img.shields.io/badge/version-0.9.9-2f81f7)](#版本資訊)
 [![Firefox Add-ons](https://img.shields.io/badge/Firefox%20Add--ons-Install-FF7139?logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)
 [![Firefox](https://img.shields.io/badge/Firefox-140%2B-FF7139?logo=firefoxbrowser&logoColor=white)](#安裝)
 [![Manifest](https://img.shields.io/badge/Manifest-V3-555)](./manifest.json)
@@ -39,7 +39,7 @@ ChatGPT Queue Sender 會在 ChatGPT 輸入框的 **「+」旁邊**加入一個�
 | ✏️ 佇列管理 | 編輯、刪除、排序、複製、停止、繼續與手動重試 |
 | 🔔 完成提醒 | 可選提示音與 Firefox / 作業系統通知 |
 | 💾 自訂提示語 | 本機保存，不設 30 則硬上限；支援完整 JSON 備份與合併匯入 |
-| 🎨 主題與位置整合 | Export & Transfer 優先放在 ChatGPT 頂部標題列，並即時跟隨淺色／深色主題 |
+| 🎨 主題與位置整合 | Export & Transfer 貼齊 ChatGPT 頂部標題列，獨立浮層確保可點擊；窄視窗保留精簡圖示，並即時跟隨淺色／深色主題 |
 | 📝 Markdown 匯出 | 匯出目前顯示的對話分支 |
 | 📦 完整 ZIP 封存 | Markdown + 使用者上傳 + ChatGPT 提供檔案 + 匯出報告 |
 | ⬇️ GPT 檔案直接下載 | ChatGPT 提供的檔案連結旁直接顯示下載按鈕，不必先開預覽再進三點選單 |
@@ -69,6 +69,15 @@ flowchart LR
 特別是在程式開發、工具執行或長回答中，ChatGPT 有時會先恢復 Send 按鈕，但背景工作仍在繼續。v0.8.6 加入更保守的完成判定，降低下一則訊息提早打斷工作的風險。
 
 ---
+
+## v0.9.9 標題列點擊與窄視窗修正
+
+v0.9.9 保留 v0.9.8 的頂部標題列設計，同時修正按鈕看得到卻無法點擊，以及窄視窗完全不顯示的問題：
+
+- 按鈕改由獨立的固定定位浮層呈現，視覺上仍貼齊 ChatGPT 的分享按鈕，不再掛在 ChatGPT 自行管理的 React 標題列 DOM 裡。
+- 提高顯示層級並明確啟用滑鼠／觸控事件，避免被頁面其他 UI 覆蓋。
+- 視窗較窄時自動縮成 36px 圖示按鈕；不再於 700px 以下整顆隱藏。
+- 依標題列的更多操作與分享按鈕間距調整位置，空間不足時改放在更多操作按鈕左側。
 
 ## v0.9.8 標題列整合與主題同步
 
@@ -192,7 +201,7 @@ ChatGPT Queue Sender 已正式上架 Firefox Add-ons，可直接從 Mozilla 官�
 
 **[🦊 前往 Firefox Add-ons 安裝 ChatGPT 佇列發送/批次發送](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)**
 
-本 repository 目前的原始碼版本為 **v0.9.8**。這次 v0.9.8 XPI 尚未提交 Mozilla 審核，因此官方商店公開版可能落後；請以 Firefox Add-ons 頁面實際顯示的版本為準。
+本 repository 目前的原始碼版本為 **v0.9.9**。這次 v0.9.9 XPI 尚未提交 Mozilla 審核，因此官方商店公開版可能落後；請以 Firefox Add-ons 頁面實際顯示的版本為準。
 
 安裝後開啟或重新整理：
 
@@ -341,7 +350,8 @@ v0.8.7 起 `notifications` 為必要權限，用來保證定時發送可以回�
 
 ## 介面位置與深色模式
 
-- **v0.9.8 起**，桌面版「匯出與轉移」會優先放入 ChatGPT 頂部標題列，位於更多操作／分享按鈕之前；若頁面結構不符合預期，會退回原本的浮動位置。
+- **v0.9.9 起**，桌面版「匯出與轉移」改用獨立固定浮層貼齊分享按鈕，不再被 ChatGPT 標題列的 DOM 層級或重繪影響；窄視窗保留 36px 圖示入口，低於 700px 也不會消失。
+- **v0.9.8** 首次加入 ChatGPT 頂部標題列整合與淺色／深色主題同步。
 - 自動偵測 ChatGPT 目前的淺色／深色主題，並在主題變更時即時同步匯出選單、提示語管理、對話框、佇列管理、排程面板、預覽列、輸入框旁的佇列按鈕與提示通知。
 - 深色模式使用深灰表面與淺色文字，不再使用白色面板。
 
@@ -589,14 +599,15 @@ npm run lint:amo
 
 ## 版本資訊
 
-目前版本：**v0.9.8**
+目前版本：**v0.9.9**
 
 Firefox Add-ons：**已正式上架** — [前往官方商店安裝](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)
 
-目前 repository / source 為 **v0.9.8**；此版本尚未提交 Mozilla 審核，商店版請以官方頁面顯示的版本為準。
+目前 repository / source 為 **v0.9.9**；此版本尚未提交 Mozilla 審核，商店版請以官方頁面顯示的版本為準。
 
 近期重點：
 
+- **v0.9.9** — 修正頂部匯出按鈕無法點擊與窄視窗隱藏；改用獨立高層級浮層，並保留 36px 精簡圖示
 - **v0.9.8** — Export & Transfer 整合至 ChatGPT 頂部標題列；淺色／深色主題即時同步至相關介面
 - **v0.9.7** — 自訂提示語移除 30 則硬上限；新增完整 JSON 備份與依 ID 合併匯入
 - **v0.9.6** — 偵測 ChatGPT 錯誤重試按鈕並自動點擊；每輪最多 5 次、至少間隔 4 秒
@@ -624,9 +635,9 @@ Firefox Add-ons：**已正式上架** — [前往官方商店安裝](https://add
 
 ## English Summary
 
-**ChatGPT Queue Sender v0.9.8** is a local-first Firefox extension for the ChatGPT web interface. It is officially available on [Firefox Add-ons](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/) and adds a conversation-scoped prompt queue, automatic retry for visible ChatGPT generation errors, reusable saved prompts with JSON backup/import, completion alerts, Markdown export, a Beta ZIP conversation archive with selected attachments, and handoff tools.
+**ChatGPT Queue Sender v0.9.9** is a local-first Firefox extension for the ChatGPT web interface. It is officially available on [Firefox Add-ons](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/) and adds a conversation-scoped prompt queue, automatic retry for visible ChatGPT generation errors, reusable saved prompts with JSON backup/import, completion alerts, Markdown export, a Beta ZIP conversation archive with selected attachments, and handoff tools.
 
-The extension waits for the current ChatGPT response to actually finish before submitting the next queued prompt. v0.9.6 adds bounded automatic retry when ChatGPT exposes an explicit Retry button (up to five attempts per response, at least four seconds apart). v0.9.7 adds full saved-prompt JSON backup and merge-based import. v0.9.8 places Export & Transfer in ChatGPT's top header action row when available and synchronizes the extension UI with ChatGPT's light/dark theme.
+The extension waits for the current ChatGPT response to actually finish before submitting the next queued prompt. v0.9.6 adds bounded automatic retry when ChatGPT exposes an explicit Retry button (up to five attempts per response, at least four seconds apart). v0.9.7 adds full saved-prompt JSON backup and merge-based import. v0.9.8 introduced top-header placement and live light/dark theme synchronization. v0.9.9 keeps the control clickable in an independent top-layer overlay and preserves a compact icon at narrow viewport widths.
 
 Key points:
 

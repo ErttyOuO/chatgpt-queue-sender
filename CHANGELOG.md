@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.9
+
+- Reworked the header control as an independent fixed overlay aligned to the Share action, keeping it outside ChatGPT's React-owned header subtree so host stacking contexts and rerenders cannot cover or replace it.
+- Raised the control above page overlays, explicitly restored pointer interaction, and handled its click action in the control's capture phase.
+- Removed the rule that hid Export & Transfer below 700px. Narrow layouts keep a compact 36px icon, with placement calculated against the overflow and Share actions to avoid crowding the header.
+- Added regression coverage for header click handling, independent overlay placement, and narrow viewport positioning.
+
 ## 0.9.8
 
 - Moved the Export & Transfer control into ChatGPT's top header action row, immediately before the overflow/share controls when available.

@@ -336,6 +336,14 @@ npm run verify
 3. Confirm the badge does not appear beside Markdown export or handoff summary.
 4. Hover the badge and confirm the localized stability notice appears.
 
+## v0.9.9 Header clickability and narrow viewport
+
+1. Open ChatGPT at a desktop width and confirm the export control visually aligns between the overflow and Share actions when enough room is available.
+2. Click the export control repeatedly; the menu must open and close on every click.
+3. Resize the ChatGPT window below 700px. Confirm the control remains visible as a 36px icon and can still open its menu.
+4. Confirm the control remains above the ChatGPT header and is not clipped by the header's React container.
+5. Resize back to a wide viewport and confirm the control repositions without leaving a duplicate behind.
+
 ## v0.9.8 Header placement and theme adaptation
 
 1. Open ChatGPT on desktop and confirm `匯出與轉移` appears in the top header row before the overflow/share actions, not above the composer.

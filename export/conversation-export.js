@@ -149,7 +149,7 @@
 
     menu.append(downloadButton, archiveButton, handoffButton, customPromptHost);
     control.append(button, menu);
-    control.addEventListener("click", handleControlClick);
+    control.addEventListener("click", handleControlClick, true);
     document.documentElement.appendChild(control);
     positionControl();
     document.dispatchEvent(new CustomEvent("cqs:export-control-ready"));
@@ -177,21 +177,24 @@
     });
     if (!share) return null;
 
+    let overflow = null;
     for (let container = share.parentElement; container && container !== document.body; container = container.parentElement) {
       const rect = container.getBoundingClientRect();
       if (rect.top > 140 || rect.height > 110 || rect.width > window.innerWidth + 1) continue;
       const containedActions = [...container.querySelectorAll(actionSelector)].filter(isRendered);
       if (!containedActions.includes(share) || containedActions.length < 2) continue;
-      const overflow = containedActions.find((element) => {
+      overflow = containedActions.find((element) => {
         if (element === share) return false;
         const label = getActionLabel(element);
         return /(?:more|options|menu|更多|選項|其他操作)/i.test(label) || /^(?:…|\.{3}|⋯)$/.test(label);
-      });
-      const target = overflow || share;
-      const anchor = [...container.children].find((child) => child === target || child.contains(target));
-      if (anchor) return { container, anchor };
+      }) || null;
+      if (overflow) break;
     }
-    return share.parentElement ? { container: share.parentElement, anchor: share } : null;
+
+    // Keep the control outside ChatGPT's React-owned header subtree. Its
+    // position is aligned to the Share action, but it remains an independent
+    // top-layer control so host overlays/re-renders cannot swallow its clicks.
+    return { anchor: share, overflow };
   }
 
   function getColorLuminance(value) {
@@ -250,21 +253,61 @@
   function positionControl() {
     const control = document.getElementById("cqs-export-control");
     if (!control) return;
+
+    // Never mount inside ChatGPT's React-owned header. Keeping this as a
+    // direct child of <html> prevents header stacking contexts, clipping and
+    // React event handlers from covering or replacing the extension control.
+    if (control.parentElement !== document.documentElement) {
+      document.documentElement.appendChild(control);
+    }
+
     const target = findHeaderActionTarget();
-    if (target?.container && target.anchor) {
-      if (control.parentElement !== target.container || control.nextElementSibling !== target.anchor) {
-        target.container.insertBefore(control, target.anchor);
-      }
+    if (target?.anchor) {
       control.dataset.cqsPlacement = "header";
-      control.style.removeProperty("left");
-      control.style.removeProperty("top");
+      const anchorRect = target.anchor.getBoundingClientRect();
+      const overflowRect = target.overflow?.getBoundingClientRect() || null;
+      const availableBetweenActions = overflowRect
+        ? anchorRect.left - overflowRect.right
+        : Number.POSITIVE_INFINITY;
+      const compact = window.innerWidth <= 980 || (overflowRect && availableBetweenActions < 172);
+      control.dataset.cqsCompact = compact ? "true" : "false";
+
+      // Measure after setting the compact state; use a conservative fallback
+      // for early document_idle runs before layout has settled.
+      const controlRect = control.getBoundingClientRect();
+      const controlWidth = controlRect.width > 0 ? controlRect.width : (compact ? 36 : 154);
+      const controlHeight = controlRect.height > 0 ? controlRect.height : 36;
+      const gap = 8;
+      let left;
+
+      if (overflowRect) {
+        const afterOverflow = overflowRect.right + gap;
+        const roomAfterOverflow = anchorRect.left - afterOverflow;
+        left = roomAfterOverflow >= controlWidth + 4
+          ? afterOverflow
+          : overflowRect.left - controlWidth - gap;
+      } else {
+        left = anchorRect.left - controlWidth - gap;
+      }
+
+      const maxLeft = Math.max(8, window.innerWidth - controlWidth - 8);
+      left = Math.max(8, Math.min(maxLeft, left));
+      const maxTop = Math.max(8, window.innerHeight - controlHeight - 8);
+      const top = Math.max(8, Math.min(maxTop, anchorRect.top + (anchorRect.height - controlHeight) / 2));
+
+      control.style.position = "fixed";
+      control.style.left = `${Math.round(left)}px`;
+      control.style.top = `${Math.round(top)}px`;
     } else {
-      if (control.dataset.cqsPlacement === "header") document.documentElement.appendChild(control);
       control.dataset.cqsPlacement = "floating";
+      control.dataset.cqsCompact = window.innerWidth <= 980 ? "true" : "false";
       const main = getVisibleMain();
       const rect = main.getBoundingClientRect();
-      const left = Math.max(10, Math.min(window.innerWidth - 190, rect.left + 12));
+      const controlRect = control.getBoundingClientRect();
+      const controlWidth = controlRect.width > 0 ? controlRect.width : 154;
+      const left = Math.max(10, Math.min(window.innerWidth - controlWidth - 10, rect.left + 12));
       const top = Math.max(58, Math.min(94, rect.top + 10));
+      control.style.position = "fixed";
       control.style.left = `${Math.round(left)}px`;
       control.style.top = `${Math.round(top)}px`;
     }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 const markdownScript = fs.readFileSync(new URL('../export/markdown-converter.js', import.meta.url), 'utf8');
 const exportScript = fs.readFileSync(new URL('../export/conversation-export.js', import.meta.url), 'utf8');
 const handoffScript = fs.readFileSync(new URL('../export/handoff-prompt.js', import.meta.url), 'utf8');
+const exportCss = fs.readFileSync(new URL('../export/export-ui.css', import.meta.url), 'utf8');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function waitFor(fn, timeout = 8000, step = 40) {
@@ -58,9 +59,14 @@ const dom = new JSDOM(html, { url: 'https://chatgpt.com/c/test-export', runScrip
 const { window } = dom;
 window.document.title = 'Queue Sender 開發 - ChatGPT';
 window.HTMLElement.prototype.getBoundingClientRect = function () {
-  if (this.id === 'header-actions') return { x: 900, y: 8, top: 8, left: 900, right: 1100, bottom: 52, width: 200, height: 44, toJSON() {} };
-  if (this.id === 'more-action') return { x: 1010, y: 12, top: 12, left: 1010, right: 1046, bottom: 48, width: 36, height: 36, toJSON() {} };
-  if (this.id === 'share-action') return { x: 1054, y: 12, top: 12, left: 1054, right: 1100, bottom: 48, width: 46, height: 36, toJSON() {} };
+  const viewportWidth = window.innerWidth;
+  if (this.id === 'header-actions') return { x: viewportWidth - 200, y: 8, top: 8, left: viewportWidth - 200, right: viewportWidth, bottom: 52, width: 200, height: 44, toJSON() {} };
+  if (this.id === 'more-action') return { x: viewportWidth - 140, y: 12, top: 12, left: viewportWidth - 140, right: viewportWidth - 104, bottom: 48, width: 36, height: 36, toJSON() {} };
+  if (this.id === 'share-action') return { x: viewportWidth - 56, y: 12, top: 12, left: viewportWidth - 56, right: viewportWidth, bottom: 48, width: 56, height: 36, toJSON() {} };
+  if (this.id === 'cqs-export-control') {
+    const width = this.dataset.cqsCompact === 'true' ? 36 : 154;
+    return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 36, width, height: 36, toJSON() {} };
+  }
   return { x: 200, y: 70, top: 70, left: 200, right: 1000, bottom: 700, width: 800, height: 630, toJSON() {} };
 };
 window.HTMLElement.prototype.getClientRects = function () {
@@ -71,7 +77,8 @@ window.scrollTo = (_x, y) => { window.document.documentElement.scrollTop = y; };
 Object.defineProperty(window.document.documentElement, 'scrollHeight', { configurable: true, get: () => 25000 });
 Object.defineProperty(window.document.documentElement, 'clientHeight', { configurable: true, get: () => 700 });
 Object.defineProperty(window, 'innerHeight', { configurable: true, get: () => 700 });
-Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => 1200 });
+let viewportWidth = 1200;
+Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => viewportWidth });
 window.confirm = () => true;
 window.navigator.clipboard = { async writeText(value) { window.__copied = value; } };
 
@@ -124,9 +131,12 @@ if (!reactFile || reactFile.name !== 'react-generated-result.json') throw new Er
 
 await waitFor(() => window.document.querySelector('#cqs-export-control'));
 const exportControl = window.document.querySelector('#cqs-export-control');
-if (exportControl.dataset.cqsPlacement !== 'header' || exportControl.parentElement.id !== 'header-actions') throw new Error('Export control was not moved into the header action row');
-if (exportControl.nextElementSibling?.id !== 'more-action') throw new Error('Export control was not placed before the header overflow button');
+if (exportControl.dataset.cqsPlacement !== 'header' || exportControl.parentElement !== window.document.documentElement) throw new Error('Export control was not kept in the independent header overlay layer');
+if (exportControl.dataset.cqsCompact !== 'true' || exportControl.style.position !== 'fixed') throw new Error('Header control did not enter compact, fixed positioning when the action row had limited space');
+if (exportControl.style.left !== '1104px') throw new Error(`Header control was not aligned between overflow and Share actions: ${exportControl.style.left}`);
 if (exportControl.dataset.cqsTheme !== 'dark') throw new Error('Dark page theme was not applied to the export control');
+const narrowControlHidden = exportCss.includes('@media (max-width: 700px) {\n  #cqs-export-control');
+if (narrowControlHidden) throw new Error('Export control must remain visible below 700px');
 const themeTargets = ['cqs-preview-bar', 'cqs-manager', 'cqs-toast', 'cqs-schedule-panel', 'cqs-floating-button'].map((id) => {
   const element = id === 'cqs-floating-button' ? window.document.createElement('button') : window.document.createElement('div');
   element.id = id;
@@ -142,6 +152,18 @@ await waitFor(() => exportControl.dataset.cqsTheme === 'dark' && themeTargets.ev
 const archiveBetaBadge = window.document.querySelector('[data-cqs-export-action="download-archive"] .cqs-export-beta-badge');
 if (!archiveBetaBadge || archiveBetaBadge.textContent.trim() !== 'Beta') throw new Error('Archive Beta badge is missing');
 const trigger = window.document.querySelector('.cqs-export-trigger');
+trigger.click();
+if (trigger.getAttribute('aria-expanded') !== 'true') throw new Error('Header export trigger click did not open the menu');
+trigger.click();
+if (trigger.getAttribute('aria-expanded') !== 'false') throw new Error('Header export trigger click did not close the menu');
+
+viewportWidth = 620;
+window.dispatchEvent(new window.Event('resize'));
+if (exportControl.dataset.cqsPlacement !== 'header' || exportControl.parentElement !== window.document.documentElement) throw new Error('Narrow viewport caused the header export control to disappear from its overlay layer');
+if (exportControl.dataset.cqsCompact !== 'true' || !exportControl.style.left.endsWith('px')) throw new Error('Narrow viewport did not keep a positioned compact export control visible');
+viewportWidth = 1200;
+window.dispatchEvent(new window.Event('resize'));
+
 trigger.click();
 const exportStartedAt = Date.now();
 window.document.querySelector('[data-cqs-export-action="download-markdown"]').click();

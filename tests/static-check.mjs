@@ -27,7 +27,7 @@ const assert = (condition, message) => {
 };
 
 assert(manifest.manifest_version === 3, 'manifest_version must be 3');
-assert(manifest.version === '0.9.8', 'manifest version must be 0.9.8');
+assert(manifest.version === '0.9.9', 'manifest version must be 0.9.9');
 assert(manifest.default_locale === 'en', 'default locale must be English for non-Chinese Firefox locales');
 assert(manifest.name === '__MSG_extensionName__', 'manifest name must use locale messages');
 assert(manifest.description === '__MSG_extensionDescription__', 'manifest description must use locale messages');
@@ -209,6 +209,9 @@ assert(exportJs.includes('Beta feature'), 'archive Beta badge English accessibil
 assert(exportCss.includes('.cqs-export-beta-badge'), 'archive Beta badge styling is missing');
 assert(exportJs.includes('findHeaderActionTarget'), 'export control header placement detection is missing');
 assert(exportJs.includes('dataset.cqsPlacement = "header"'), 'export control header placement state is missing');
+assert(exportJs.includes('control.parentElement !== document.documentElement') && exportJs.includes('dataset.cqsCompact'), 'header export control must use the independent responsive overlay layer');
+assert(exportCss.includes('z-index: 2147483647') && exportCss.includes('pointer-events: auto !important'), 'header export control must stay above host overlays and receive pointer input');
+assert(!exportCss.includes('@media (max-width: 700px) {\n  #cqs-export-control'), 'header export control must not be hidden on narrow viewports');
 assert(exportJs.includes('syncControlTheme') && exportJs.includes('themeObserver'), 'export UI theme synchronization is missing');
 assert(exportCss.includes('[data-cqs-theme="dark"]') && exportCss.includes('--main-surface-primary: #212121'), 'dark-mode export UI palette is missing');
 assert(exportCss.includes('[data-cqs-placement="header"]'), 'top-header export control styling is missing');
