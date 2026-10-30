@@ -6,6 +6,7 @@
 - Kept the existing `cqs_saved_prompts_v1` Firefox local-storage key and Gecko extension ID unchanged; this release does not migrate, clear, or rename the saved-prompt library.
 - Changed storage-load failures to fail closed. If Firefox cannot read the existing prompt library or finds malformed stored entries, add/import/export are paused and the UI offers a retry instead of treating the library as empty and risking an overwrite.
 - Added regression tests for importing directly from an empty library, retaining prompts across an extension update, and blocking writes after storage read failures.
+- Added a Windows-safe XPI builder that writes and verifies raw POSIX ZIP entry names; the AMO verification task now lints the actual generated XPI as well as the staged extension directory.
 
 ## 0.9.10
 

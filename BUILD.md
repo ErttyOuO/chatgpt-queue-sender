@@ -16,17 +16,17 @@ npm ci
 npm run verify
 ```
 
-`npm ci` installs the exact versions recorded in `package-lock.json`: `jsdom 26.1.0` and Mozilla `addons-linter 10.8.0`. `npm run verify` runs syntax/static checks, all simulation suites including jsdom, and AMO-compatible linting against a staged runtime-only directory. The source archive must not include `node_modules` or `dist`.
+`npm ci` installs the exact versions recorded in `package-lock.json`: `jsdom 26.1.0` and Mozilla `addons-linter 10.8.0`. `npm run verify` runs syntax/static checks, all simulation suites including jsdom, lints the staged runtime directory, builds the XPI with POSIX ZIP entry names, and lints the actual XPI archive. The source archive must not include `node_modules` or `dist`.
 
 ## Create AMO XPI
 
 Run from inside this folder:
 
 ```bash
-zip -X -r ../chatgpt-queue-sender-firefox-v0.9.11-amo.xpi \
-  manifest.json i18n.js background.js content.js content.css \
-  _locales export popup icons
+npm run build:xpi
 ```
+
+This runs `scripts/build-xpi.py`, which packages the staged `dist/extension` directory and verifies the raw ZIP entry names before replacing the output. **Do not use PowerShell `Compress-Archive` for an XPI on Windows**: it can write backslashes into the ZIP central/local file-name fields even when common ZIP viewers display normalized `/` paths. Firefox rejects those entries. The Python builder writes explicit POSIX `/` separators and fails closed if any unsafe path is found.
 
 The XPI archive root must directly contain `manifest.json`; do not zip the parent folder itself. Documentation, tests, `package.json`, `package-lock.json`, and `node_modules` are not required in the AMO package. The generated XPI is an unsigned AMO submission package: standard Firefox release builds require Mozilla signing before installing an XPI. For immediate local testing, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select this project's `manifest.json`.
 
