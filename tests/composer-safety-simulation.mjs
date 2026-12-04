@@ -76,6 +76,7 @@ const status = {
   matches(selector) { return selector.includes("[role='status']"); },
 };
 const turn = {
+  matches() { return false; },
   querySelectorAll(selector) {
     if (selector.includes("[role='status']") || selector.includes("[class*='shimmer']")) return [status];
     return [];
@@ -86,6 +87,10 @@ const busyContext = {
   window: { getComputedStyle: () => ({ animationName: 'loading-shimmer' }) },
   normalizeText: (value) => String(value || '').replace(/\s+/g, ' ').trim(),
   getLatestAssistantTurn: () => turn,
+  document: { querySelectorAll: (selector) => selector === '[data-response-starting]' ? [] : [status] },
+  isCurrentResponseElement: () => true,
+  isTerminalWorkElement: () => false,
+  isHistoricalWorkElement: () => false,
   byBottomMostVisible: () => null,
   isCqsUi: () => false,
   isVisible: () => true,
@@ -108,15 +113,15 @@ vm.runInContext(`${busyEvidenceSource}\nthis.__busy = hasBusyEvidence;`, evidenc
 assert.equal(evidenceContext.__busy(), true, 'active work indicator must count as busy evidence without a Stop button');
 
 assert.ok(source.includes("button[data-testid='copy-turn-action-button']"), 'strong assistant completion control is missing');
-assert.ok(source.includes('now - lastAssistantChangeAt >= 12000'), 'conservative 12-second no-copy stability fallback is missing');
 assert.ok(source.includes('assistantSignatureBefore: getLastAssistantSignature()'), 'pre-submit assistant signature snapshot is missing');
 assert.ok(source.includes('getLatestConversationRole'), 'latest conversation role guard is missing');
-assert.ok(source.includes('const conversationSettled = latestRole !== "user" && assistantSettled;'), 'pre-send active conversation guard is missing');
+// generation-state-regression.mjs exercises the full send path and proves that
+// even a long quiet period cannot substitute for a current completion control.
 
 console.log(JSON.stringify({
   ok: true,
   busyWithoutStopDetected: true,
   stableComposerPlusAnchor: true,
   imagePreviewExcluded: true,
-  completionGuard: 'copy-action-or-12s-stability',
+  completionGuard: 'current-response-completion',
 }));

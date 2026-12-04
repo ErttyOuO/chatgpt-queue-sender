@@ -7,6 +7,26 @@ npm ci
 npm run verify
 ```
 
+## v0.9.12 Generation-state regressions
+
+Run `npm run test:generation-state` for the isolated DOM cases. This suite also runs as part of `npm run test:unit`.
+
+- Keep Send enabled while the current activity header contains `data-response-starting` with `aria-live="off"`; neither ordinary queue sending nor a scheduled send may interrupt it.
+- Keep an unfinished response unchanged for more than 12 seconds, or leave an earlier commentary Copy button visible; neither is sufficient to send the next item.
+- Complete the latest response, then expand older tool details; historical starting markers must not keep the response busy. A live activity header must still block even if Copy is visible.
+- Replace the latest user message with a new ID while keeping the DOM count unchanged. The timer must restart; rerendering the same ID or showing older virtualized turns must not restart it.
+- Virtualize the user turn out while its known assistant response finishes. Completion must still work; an unknown assistant must not inherit that ownership.
+- Modify text after character 260, including an equal-length replacement. The observed content signature must change.
+- Introduce a live work marker during the 450ms after composer insertion. Both send paths must decline the final click, preserving the queued message or reporting the scheduled failure.
+- Clear the composer without mounting the new user turn, then change the prior response's UI text. That prior response must not complete the pending submission.
+- Repeat that case with the previous user turn already virtualized out before submission. The remembered previous user identity must not count as a new submission; once an actual new user and completed response appear, the item must finish normally.
+- Save and restore the submission snapshot. The known user baseline must survive persistence; older snapshots must remain readable.
+- Edit an earlier known user turn to create a new branch. A new identity at that turn must restart the monitor and allow completion, while scrolling to previously known history must not restart it.
+- While waiting, type a manual draft. The queue must pause promptly and preserve the text.
+- Confirm the activity rail distinguishes "Generating" from "Waiting for response completion", while preserving the same cycle's elapsed time.
+
+These fixtures exercise the provided HTML and extension logic. Live Firefox behavior should still be checked after reloading the extension and the ChatGPT tab.
+
 ## Queue scenarios
 
 1. Add two prompts while ChatGPT is idle; verify progress changes from `1/2` to `2/2`.

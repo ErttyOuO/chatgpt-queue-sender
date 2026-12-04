@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.12
+
+- Recognize ChatGPT's current boolean data-response-starting marker, including hashed CSS classes and aria-live="off"; scope busy signals to the current response.
+- Distinguish live work from expanded tool history. A retained historical marker is ignored only when a later final response provides completion evidence.
+- Require a completion control belonging to the latest response segment; an enabled Send button or a quiet 12-second interval no longer advances the queue.
+- Track generation cycles by user message identity and turn order instead of DOM counts. Preserve the same cycle across rerenders and draft promotion, and retain known assistant ownership when the user turn is virtualized out.
+- Fingerprint the full assistant content, including changes after the first 260 characters. Preserve submission identities across reloads and do not count previous-response UI changes as a new response.
+- Recheck conversation, generation state, and composer text after insertion, immediately before Send, and before the Enter fallback. Pause promptly for manual drafts and clear only text inserted by the current send operation.
+- Show "Waiting for response completion" when the response has not been confirmed complete but no live work marker is present.
+- Keep the submission-time DOM identity separate from the monitor's known-user baseline, including after persistence, so a virtualized previous user cannot falsely confirm a new submission.
+- Recognize a newly edited branch at a previously observed turn position without restarting timers when scrolling through known history.
+- Add behavioral generation-state regression coverage to npm run test:unit.
+- Refresh runtime staging automatically for every npm run build:xpi, then lint both staging and the actual archive in the AMO verification task.
+- Read the installed manifest version for Markdown export headers and check manifest/package/lockfile version consistency.
+
 ## 0.9.11
 
 - Moved saved-prompt JSON import/export controls into the main Saved Prompts section, visible immediately whenever Export & Transfer is opened, including when the library is empty. Users can restore a backup without first creating a prompt.

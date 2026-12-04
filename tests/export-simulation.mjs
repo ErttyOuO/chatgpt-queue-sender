@@ -57,6 +57,8 @@ const html = `<!doctype html><html class="dark"><body>
 
 const dom = new JSDOM(html, { url: 'https://chatgpt.com/c/test-export', runScripts: 'outside-only', pretendToBeVisual: true });
 const { window } = dom;
+const manifestVersion = '9.8.7';
+window.browser = { runtime: { getManifest: () => ({ version: manifestVersion }) } };
 window.document.title = 'Queue Sender 開發 - ChatGPT';
 window.HTMLElement.prototype.getBoundingClientRect = function () {
   const viewportWidth = window.innerWidth;
@@ -185,6 +187,7 @@ for (const expected of [
   'project-source.zip',
   'https://chatgpt.com/backend-api/files/project-source.zip',
   '完整性：已完成自動載入與掃描',
+  `- 匯出工具：ChatGPT Queue Sender v${manifestVersion}`,
 ]) {
   if (!markdown.includes(expected)) throw new Error(`Markdown export missing: ${expected}`);
 }

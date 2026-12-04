@@ -19,6 +19,10 @@ const monitorState = {
     initialized: true,
     path: '/',
     lastUserCount: 1,
+    lastUserKey: 'user:first-message',
+    lastUserTurnOrder: 1,
+    seenUserKeys: new Set(['user:first-message']),
+    seenUserTurnOrders: new Set([1]),
     lastAssistantCount: 0,
     lastAssistantSignature: '',
     pendingUser: true,
@@ -36,6 +40,11 @@ const resetContext = {
   state: monitorState,
   location: { pathname: '/c/new-conversation' },
   getConversationCounts: () => ({ user: 1, assistant: 0 }),
+  getConversationTurns: () => [{ role: 'user', node: {} }],
+  getTurnIdentity: () => 'user:first-message',
+  getTurnOrder: () => 1,
+  getAssistantCompletionControl: () => null,
+  getLatestAssistantTurn: () => null,
   getLastAssistantSignature: () => '',
   hasBusyEvidence: () => true,
   Date,
@@ -46,10 +55,13 @@ this.__reset = resetResponseMonitor;`, resetContext);
 resetContext.__reset({ keepBusy: true, preserveCycle: true });
 assert.equal(monitorState.responseMonitor.cycleStartedAt, 12_345, 'preserved generation cycle must not reset its elapsed start time');
 
-// Source guards: a new user turn owns the new timestamp; transient busy work may only fill an empty timestamp.
-assert.ok(contentSource.includes('monitor.cycleStartedAt = now;\n      monitor.lastCompletedAt = 0;'), 'new user turn must establish a fresh generation start time');
-assert.ok(contentSource.includes('if (!monitor.cycleStartedAt) monitor.cycleStartedAt = now;'), 're-entering busy state must not overwrite an existing cycle start');
-assert.ok(!contentSource.includes('monitor.cycleStartedAt = 0;\n          monitor.lastAssistantChangeAt = 0;'), 'completion must not erase the current turn start time before a possible same-turn file-processing phase');
+assert.equal(monitorState.responseMonitor.pendingUserAt, 10_000, 'draft promotion must preserve the pending user timestamp');
+assert.equal(monitorState.responseMonitor.lastUserKey, 'user:first-message', 'draft promotion must preserve the current user identity');
+resetContext.location.pathname = '/c/another-conversation';
+resetContext.__reset({ keepBusy: true });
+assert.notEqual(monitorState.responseMonitor.cycleStartedAt, 12_345, 'a different conversation must not inherit the previous timer');
+// generation-state-regression.mjs checks actual new-user, rerender and scrollback
+// transitions through the full response monitor, rather than source-string guards.
 
 // 2) A top-level file organization status outside the assistant turn is recognized as active work.
 class StatusElement {
@@ -61,7 +73,10 @@ const fileStatus = new StatusElement('正在整理檔案…');
 const workContext = {
   console,
   window: { getComputedStyle: () => ({ animationName: 'pulse' }) },
-  document: { querySelectorAll: () => [fileStatus] },
+  document: { querySelectorAll: (selector) => selector === '[data-response-starting]' ? [] : [fileStatus] },
+  isCurrentResponseElement: () => true,
+  isTerminalWorkElement: () => false,
+  isHistoricalWorkElement: () => false,
   normalizeText: (value) => String(value || '').replace(/\s+/g, ' ').trim(),
   getLatestAssistantTurn: () => null,
   byBottomMostVisible: () => null,

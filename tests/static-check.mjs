@@ -5,6 +5,8 @@ import process from 'node:process';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+const packageMetadata = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const lockMetadata = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 const files = {
   'i18n.js': fs.readFileSync(path.join(root, 'i18n.js'), 'utf8'),
   'content.js': fs.readFileSync(path.join(root, 'content.js'), 'utf8'),
@@ -27,7 +29,9 @@ const assert = (condition, message) => {
 };
 
 assert(manifest.manifest_version === 3, 'manifest_version must be 3');
-assert(manifest.version === '0.9.11', 'manifest version must be 0.9.11');
+assert(manifest.version === packageMetadata.version, 'manifest and package versions must match');
+assert(manifest.version === lockMetadata.version, 'manifest and lockfile versions must match');
+assert(manifest.version === lockMetadata.packages?.['']?.version, 'lockfile root package version must match the manifest');
 assert(manifest.default_locale === 'en', 'default locale must be English for non-Chinese Firefox locales');
 assert(manifest.name === '__MSG_extensionName__', 'manifest name must use locale messages');
 assert(manifest.description === '__MSG_extensionDescription__', 'manifest description must use locale messages');
@@ -118,7 +122,6 @@ assert(contentJs.includes('waitForResponseFinished'), 'queue response completion
 assert(contentJs.includes('getActiveWorkIndicator'), 'active tool/work busy-state detection is missing');
 assert(contentJs.includes("button[data-testid='copy-turn-action-button']"), 'strong assistant completion action detection is missing');
 assert(contentJs.includes('assistantSignatureBefore: getLastAssistantSignature()'), 'assistant pre-submit signature guard is missing');
-assert(contentJs.includes('now - lastAssistantChangeAt >= 12000'), 'conservative completion fallback is missing');
 assert(contentJs.includes("button[data-testid='composer-plus-btn']"), 'stable composer plus-button anchor is missing');
 assert(contentJs.includes('isAttachmentPreviewControl'), 'attachment preview exclusion for queue button placement is missing');
 assert(contentJs.includes('getLatestConversationRole'), 'latest conversation role pre-send guard is missing');
@@ -255,7 +258,6 @@ assert(recentFilesJs.includes('collectLatestButtons'), 'latest assistant file co
 assert(recentFilesJs.includes('generation.active && !generation.assistantSeen'), 'previous-response files must be suppressed before the new assistant turn appears');
 assert(recentFilesJs.includes('formatElapsed'), 'generation elapsed timer formatting is missing');
 assert(contentJs.includes('monitor.cycleStartedAt = now;'), 'new-user generation cycle start tracking is missing');
-assert(contentJs.includes('if (!monitor.cycleStartedAt) monitor.cycleStartedAt = now;'), 'same-cycle busy re-entry must preserve the original generation start');
 assert(contentJs.includes('isLikelyFileWorkText'), 'global file-organization work detection is missing');
 assert(recentFilesJs.includes('fallbackGenerationStartedAt'), 'fallback generation timer must keep a stable start time');
 assert(recentFilesJs.includes('collectLatestImages'), 'generated assistant image collection is missing');

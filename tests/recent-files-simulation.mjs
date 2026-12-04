@@ -10,8 +10,13 @@ class FakeElement {
     this.attrs = { ...attrs };
     this.parentElement = null;
     this.children = [];
+    this.dataset = {};
+    this.className = '';
+    this.hidden = false;
   }
   getAttribute(name) { return this.attrs[name] ?? null; }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  set innerHTML(_value) { this.children = []; }
   getClientRects() { return [{}]; }
   closest(selector) {
     if (selector.includes('#cqs-export-control') || selector.includes('#cqs-export-modal')) return null;
@@ -24,8 +29,22 @@ class FakeElement {
     }
     return null;
   }
-  querySelector() { return null; }
-  append(child) { child.parentElement = this; this.children.push(child); }
+  querySelector(selector) {
+    for (const child of this.children) {
+      if (selector === "[data-cqs-recent-files-host='1']" && child.dataset.cqsRecentFilesHost === '1') return child;
+      if (selector.startsWith('.') && child.className.split(/\s+/).includes(selector.slice(1))) return child;
+      const nested = child.querySelector(selector);
+      if (nested) return nested;
+    }
+    return null;
+  }
+  append(...children) {
+    for (const child of children) {
+      child.parentElement = this;
+      this.children.push(child);
+    }
+  }
+  appendChild(child) { this.append(child); return child; }
 }
 
 const turn = new FakeElement('article');
@@ -36,8 +55,11 @@ turn.append(nativeFileButton);
 let generation = { active: true, startedAt: 1_000, assistantSeen: false };
 let collectCalls = 0;
 
+const exportControl = new FakeElement('div');
 const document = {
   readyState: 'loading',
+  getElementById(id) { return id === 'cqs-export-control' ? exportControl : null; },
+  createElement(tag) { return new FakeElement(tag); },
   querySelectorAll(selector) {
     if (selector === "[data-message-author-role='assistant']") return [assistantRole];
     return [];
@@ -105,6 +127,31 @@ generation = { active: false, startedAt: 0, assistantSeen: false };
 collected = api.collectLatestButtons();
 assert.equal(collected.buttons.length, 1, 'latest assistant files should remain visible after generation completes');
 
+// Exercise the public refresh path so the status label and elapsed time are checked
+// together as the response moves between working, waiting, and completed states.
+context.Date = class extends Date { static now() { return 61_000; } };
+generation = { active: true, phase: 'waiting', startedAt: 1_000, assistantSeen: false };
+await api.refresh();
+const activityHost = api.ensureHost();
+assert.equal(activityHost.hidden, false);
+assert.equal(activityHost.querySelector('.cqs-generation-timer-label').textContent, 'Waiting for response completion');
+assert.equal(activityHost.querySelector('.cqs-generation-timer-time').textContent, '01:00', 'waiting must preserve the elapsed time of the current response');
+assert.match(activityHost.querySelector('.cqs-generation-timer').title, /since this response started; waiting for completion confirmation/, 'the tooltip must explain what the waiting timer measures');
+
+generation = { ...generation, phase: 'working' };
+await api.refresh();
+assert.equal(activityHost.querySelector('.cqs-generation-timer-label').textContent, 'Generating');
+assert.equal(activityHost.querySelector('.cqs-generation-timer-time').textContent, '01:00', 'resuming work must not reset the response timer');
+
+delete generation.phase;
+await api.refresh();
+assert.equal(activityHost.querySelector('.cqs-generation-timer-label').textContent, 'Generating', 'older generation status providers must retain the existing label');
+
+context.window.__CQS_DIRECT_DOWNLOAD__.collectCandidateButtons = () => [];
+generation = { active: false, phase: 'idle', startedAt: 1_000, assistantSeen: false };
+await api.refresh();
+assert.equal(activityHost.hidden, true, 'a completed response without files must hide the timer');
+
 console.log(JSON.stringify({
   ok: true,
   pdfRed: true,
@@ -112,6 +159,9 @@ console.log(JSON.stringify({
   docxBlue: true,
   compactFilename: true,
   generationTimerFormatting: true,
+  waitingStatusDistinguished: true,
+  waitingElapsedTimePreserved: true,
+  legacyGenerationStatusSupported: true,
   oldFilesSuppressedDuringNewGeneration: true,
   latestFilesRemainAfterCompletion: true,
 }));

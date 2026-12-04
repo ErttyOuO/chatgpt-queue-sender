@@ -16,7 +16,7 @@ npm ci
 npm run verify
 ```
 
-`npm ci` installs the exact versions recorded in `package-lock.json`: `jsdom 26.1.0` and Mozilla `addons-linter 10.8.0`. `npm run verify` runs syntax/static checks, all simulation suites including jsdom, lints the staged runtime directory, builds the XPI with POSIX ZIP entry names, and lints the actual XPI archive. The source archive must not include `node_modules` or `dist`.
+`npm ci` installs the exact versions recorded in `package-lock.json`: `jsdom 26.1.0` and Mozilla `addons-linter 10.8.0`. `npm run verify` runs syntax/static checks, all simulation suites including jsdom, stages the current runtime files, builds the XPI with POSIX ZIP entry names, and lints both the staged extension and the actual XPI archive. The source archive must not include `node_modules` or `dist`.
 
 ## Create AMO XPI
 
@@ -26,7 +26,7 @@ Run from inside this folder:
 npm run build:xpi
 ```
 
-This runs `scripts/build-xpi.py`, which packages the staged `dist/extension` directory and verifies the raw ZIP entry names before replacing the output. **Do not use PowerShell `Compress-Archive` for an XPI on Windows**: it can write backslashes into the ZIP central/local file-name fields even when common ZIP viewers display normalized `/` paths. Firefox rejects those entries. The Python builder writes explicit POSIX `/` separators and fails closed if any unsafe path is found.
+This first refreshes `dist/extension` from the current source with `prepare:lint`, then runs `scripts/build-xpi.py` to package that fresh directory and verify the raw ZIP entry names before replacing the output. Existing staging contents are never reused by `npm run build:xpi`. Run `npm run lint:amo` to build and lint both the staged files and the actual XPI, or `npm run verify` to include all regression tests. **Do not use PowerShell `Compress-Archive` for an XPI on Windows**: it can write backslashes into the ZIP central/local file-name fields even when common ZIP viewers display normalized `/` paths. Firefox rejects those entries. The Python builder writes explicit POSIX `/` separators and fails closed if any unsafe path is found.
 
 The XPI archive root must directly contain `manifest.json`; do not zip the parent folder itself. Documentation, tests, `package.json`, `package-lock.json`, and `node_modules` are not required in the AMO package. The generated XPI is an unsigned AMO submission package: standard Firefox release builds require Mozilla signing before installing an XPI. For immediate local testing, open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select this project's `manifest.json`.
 
@@ -35,7 +35,7 @@ The XPI archive root must directly contain `manifest.json`; do not zip the paren
 Run from the parent folder. Keep the project folder as the archive's top-level directory, and exclude development or temporary folders:
 
 ```bash
-zip -X -r chatgpt-queue-sender-firefox-v0.9.11-source.zip \
+zip -X -r chatgpt-queue-sender-firefox-v0.9.12-source.zip \
   chatgpt-queue-sender \
   -x '*/.git/*' '*/node_modules/*' '*/dist/*' '*/.tmp.driveupload/*' '*/.tmp.drivedownload/*'
 ```

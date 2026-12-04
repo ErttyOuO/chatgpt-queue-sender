@@ -456,18 +456,23 @@
   function renderTimer(host, generation) {
     const startedAt = Number(generation?.startedAt) || Date.now();
     const elapsed = formatElapsed(Date.now() - startedAt);
+    const waiting = generation?.phase === "waiting";
     host.hidden = false;
     host.dataset.cqsRecentMode = "timer";
     host.innerHTML = "";
     const timer = document.createElement("div");
     timer.className = "cqs-generation-timer";
-    timer.title = tr("目前回覆生成時間", "Elapsed time for the current response");
+    timer.title = waiting
+      ? tr("本輪開始至今的時間，目前等待回覆完成確認", "Elapsed time since this response started; waiting for completion confirmation")
+      : tr("目前回覆生成時間", "Elapsed time for the current response");
     const dot = document.createElement("span");
     dot.className = "cqs-generation-timer-dot";
     dot.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
     label.className = "cqs-generation-timer-label";
-    label.textContent = tr("生成中", "Generating");
+    label.textContent = waiting
+      ? tr("等待回覆完成確認", "Waiting for response completion")
+      : tr("生成中", "Generating");
     const time = document.createElement("time");
     time.className = "cqs-generation-timer-time";
     time.textContent = elapsed;

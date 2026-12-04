@@ -6,7 +6,7 @@
 **Firefox 上的 ChatGPT 訊息佇列助手**  
 先排好提示詞，等待上一則回覆真正完成後，再安全地自動送出下一則。
 
-[![Version](https://img.shields.io/badge/version-0.9.11-2f81f7)](#版本資訊)
+[![Version](https://img.shields.io/badge/version-0.9.12-2f81f7)](#版本資訊)
 [![Firefox Add-ons](https://img.shields.io/badge/Firefox%20Add--ons-Install-FF7139?logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)
 [![Firefox](https://img.shields.io/badge/Firefox-140%2B-FF7139?logo=firefoxbrowser&logoColor=white)](#安裝)
 [![Manifest](https://img.shields.io/badge/Manifest-V3-555)](./manifest.json)
@@ -69,6 +69,18 @@ flowchart LR
 特別是在程式開發、工具執行或長回答中，ChatGPT 有時會先恢復 Send 按鈕，但背景工作仍在繼續。v0.8.6 加入更保守的完成判定，降低下一則訊息提早打斷工作的風險。
 
 ---
+
+## v0.9.12 生成狀態、計時與送出保護
+
+這一版針對 ChatGPT 還在思考／執行、輸入框卻已經恢復 Send 的情況，重新整理完成判定與送出前檢查。
+
+- 辨識 `data-response-starting` 等即時工作標記，並區分本輪工作與展開的歷史工具紀錄。
+- 必須確認本輪最新回覆片段已完成，才會送出下一則；無法確認時顯示「等待回覆完成確認」。
+- 以訊息身份區分每一輪，避免頁面移除舊訊息後把多輪計時累加；編輯較早提問建立的新分支也會重新辨識。
+- 一般佇列與定時發送都會在插入文字後、點擊 Send 前再次檢查；保留使用者手動輸入的草稿。
+- XPI 打包指令每次會重新整理執行檔，避免沿用舊 staging；Markdown 匯出標頭改為自動讀取安裝版本。
+
+實際執行的回歸測試與打包結果記錄在 [VALIDATION_REPORT.md](./VALIDATION_REPORT.md)。
 
 ## v0.9.11 自訂提示語備份入口與資料保護
 
@@ -183,7 +195,9 @@ v0.9.1 把 ChatGPT 自己就能直接下載的產物按鈕也整合進「匯出�
 - 最新可見角色是否仍是尚未得到回答的 user message
 - 回覆內容是否已穩定一段保守等待時間
 
-如果 ChatGPT 的頁面結構改變、找不到明確完成控制，擴充功能會採用較保守的內容穩定回退，而不是立即送出下一則。
+v0.9.12 會辨識 `data-response-starting` 等即時工作標記，並要求完成控制屬於本輪最新的回覆片段。若找不到明確完成控制，會維持等待；不會因為 Send 按鈕恢復，或內容停止變動 12 秒就自動發送。最新活動列會將這種狀態顯示為「等待回覆完成確認」，計時代表本輪開始至今的時間。
+
+生成計時以使用者訊息身份識別新一輪；即使 ChatGPT 移除較舊訊息、畫面中的訊息數量沒有增加，也會在新訊息出現時重新起算。同一則訊息的重新繪製與草稿轉正式聊天室則保留原本起點。
 
 ### 修正上傳圖片後佇列按鈕跑位
 
@@ -219,7 +233,7 @@ ChatGPT Queue Sender 已正式上架 Firefox Add-ons，可直接從 Mozilla 官�
 
 **[🦊 前往 Firefox Add-ons 安裝 ChatGPT 佇列發送/批次發送](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)**
 
-本 repository 目前的原始碼版本為 **v0.9.11**。這次 v0.9.11 XPI 尚未提交 Mozilla 審核，因此官方商店公開版可能落後；請以 Firefox Add-ons 頁面實際顯示的版本為準。
+本 repository 目前的原始碼版本為 **v0.9.12**。這次 v0.9.12 XPI 尚未提交 Mozilla 審核，因此官方商店公開版可能落後；請以 Firefox Add-ons 頁面實際顯示的版本為準。
 
 安裝後開啟或重新整理：
 
@@ -617,14 +631,15 @@ npm run lint:amo
 
 ## 版本資訊
 
-目前版本：**v0.9.11**
+目前版本：**v0.9.12**
 
 Firefox Add-ons：**已正式上架** — [前往官方商店安裝](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/)
 
-目前 repository / source 為 **v0.9.11**；此版本尚未提交 Mozilla 審核，商店版請以官方頁面顯示的版本為準。
+目前 repository / source 為 **v0.9.12**；此版本尚未提交 Mozilla 審核，商店版請以官方頁面顯示的版本為準。
 
 近期重點：
 
+- **v0.9.12** — 補強生成狀態、每輪計時與送出前檢查；修正訊息虛擬化及編輯分支的完成判定；打包自動更新原始碼
 - **v0.9.11** — 匯入／匯出直接顯示於自訂提示語主畫面；保護既有本機提示語；修正 Windows XPI 打包路徑並加入成品驗證
 - **v0.9.10** — 修正頁面重新整理後已完成回覆的佇列恢復判斷，避免佇列卡住或重複發送
 - **v0.9.9** — 修正頂部匯出按鈕無法點擊與窄視窗隱藏；改用獨立高層級浮層，並保留 36px 精簡圖示
@@ -655,9 +670,9 @@ Firefox Add-ons：**已正式上架** — [前往官方商店安裝](https://add
 
 ## English Summary
 
-**ChatGPT Queue Sender v0.9.11** is a local-first Firefox extension for the ChatGPT web interface. It is officially available on [Firefox Add-ons](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/) and adds a conversation-scoped prompt queue, automatic retry for visible ChatGPT generation errors, reusable saved prompts with JSON backup/import, completion alerts, Markdown export, a Beta ZIP conversation archive with selected attachments, and handoff tools.
+**ChatGPT Queue Sender v0.9.12** is a local-first Firefox extension for the ChatGPT web interface. It is officially available on [Firefox Add-ons](https://addons.mozilla.org/zh-TW/firefox/addon/chatgpt%E4%BD%87%E5%88%97%E7%99%BC%E9%80%81/) and adds a conversation-scoped prompt queue, automatic retry for visible ChatGPT generation errors, reusable saved prompts with JSON backup/import, completion alerts, Markdown export, a Beta ZIP conversation archive with selected attachments, and handoff tools.
 
-The extension waits for the current ChatGPT response to actually finish before submitting the next queued prompt. v0.9.6 adds bounded automatic retry when ChatGPT exposes an explicit Retry button (up to five attempts per response, at least four seconds apart). v0.9.7 adds full saved-prompt JSON backup and merge-based import. v0.9.8 introduced top-header placement and live light/dark theme synchronization. v0.9.9 keeps the control clickable in an independent top-layer overlay and preserves a compact icon at narrow viewport widths. v0.9.10 fixes queue recovery when a response finishes before the extension resumes after a page refresh. v0.9.11 exposes prompt backup/restore directly in the main menu and prevents storage-read failures from overwriting saved prompts.
+The extension waits for the current ChatGPT response to actually finish before submitting the next queued prompt. v0.9.6 adds bounded automatic retry when ChatGPT exposes an explicit Retry button (up to five attempts per response, at least four seconds apart). v0.9.7 adds full saved-prompt JSON backup and merge-based import. v0.9.8 introduced top-header placement and live light/dark theme synchronization. v0.9.9 keeps the control clickable in an independent top-layer overlay and preserves a compact icon at narrow viewport widths. v0.9.10 fixes queue recovery when a response finishes before the extension resumes after a page refresh. v0.9.11 exposes prompt backup/restore directly in the main menu and prevents storage-read failures from overwriting saved prompts. v0.9.12 recognizes current response-starting markers, requires completion evidence from the latest response segment, resets the timer by message identity, and rechecks the page immediately before queue or scheduled submission. It also prevents virtualized older turns from confirming a new submission and recognizes edited conversation branches.
 
 Key points:
 

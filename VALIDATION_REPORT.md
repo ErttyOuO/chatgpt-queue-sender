@@ -1,85 +1,115 @@
-# Validation Report — v0.9.4
+# Validation Report — v0.9.12
 
-## Scope
+Validation date: 2026-12-04 (Asia/Taipei).
 
-v0.9.4 was developed directly from the v0.9.3 source package. The change is focused on download feedback in the compact vertical latest-file list below **Export & Transfer**; the existing queue, scheduling, direct-download, generated-image, ZIP Beta, dictation, and bilingual behavior were kept intact.
+## Result
 
-## User-reported issue
+The final `npm run verify` completed with exit code **0** after all release changes were in place. The generation-state regression suite passed **20/20** cases and the DOM integration suite passed **11/11** scenarios. Both the staged extension and the actual XPI passed Mozilla addons-linter with **0 errors, 0 notices, and 6 warnings**.
 
-Clicking a file row could spend several seconds resolving ChatGPT attachment authorization before Firefox actually accepted the download. The latest-file row itself provided no persistent visual feedback, so a slow successful request looked identical to a failed or ignored click.
+The automated cases and independent code review found no remaining release-blocking defect in the reviewed changes. This is not a claim that every live ChatGPT or Firefox state is bug-free. No real ChatGPT messages were sent and no live Firefox installation test or Mozilla submission was performed during this validation.
 
-## v0.9.4 changes
+## Scope and fixes
 
-- Every latest-file row now reserves a status icon at the right edge.
-- Clicking a row immediately changes that icon to a spinner and preserves the loading state while the attachment is resolved.
-- The spinner remains visible for at least a short perceptible interval even when a native ChatGPT download button reacts immediately.
-- Successful direct downloads briefly show a green check after Firefox accepts the download request.
-- Failed resolution / download startup shows a red error icon; its tooltip preserves the detailed returned error text.
-- Download state is keyed by file identity (file ID, generated-image URL identity, or filename), so a React/UI rerender does not erase an in-progress state.
-- The recent-file UI now awaits a structured result from the existing direct-download module instead of indirectly clicking the injected adjacent CQS icon.
-- `requestDirectDownload()` now returns structured `{ ok, filename, downloadId/strategy/message }` data while preserving the existing adjacent-button behavior.
-- ChatGPT-native artifact rows still delegate to the original ChatGPT button. Their green check means the click was successfully delegated to ChatGPT, not that the browser has completed the native transfer.
-- No new permission, host permission, remote service, telemetry, or data collection was added.
+The reported problems were premature queue submission while ChatGPT still showed thinking/tool activity, and generation timers spanning multiple user messages.
 
-## Why downloads can still succeed or fail intermittently
+- Recognize the provided `data-response-starting` activity marker even with hashed CSS classes and `aria-live="off"`.
+- Separate live activity from expanded historical tool details.
+- Require completion evidence belonging to the latest response segment. An enabled Send button or 12 seconds of quiet text does not unlock the queue.
+- Track each generation by user-message identity, with protection against virtualized history and stable rerenders.
+- Check the full assistant content fingerprint, including changes after character 260.
+- Recheck conversation identity, response state, and composer contents after insertion and immediately before ordinary or scheduled submission.
+- Preserve manual drafts and show a distinct waiting-for-completion state when actual work cannot be confirmed.
 
-The extension now makes the failure reason visible, but several external states can still affect a specific ChatGPT attachment:
+Independent regression review found two additional problems before release; both were fixed and reproduced in tests:
 
-- A signed attachment URL can expire before Firefox starts it. The direct-download path already retries once through the available file ID when possible.
-- A newly generated artifact may be visible in the UI before all server-side attachment metadata / authorization is ready.
-- Older files can have revoked or expired authorization and may return HTTP 403/404 from ChatGPT/OpenAI storage.
-- Generic ChatGPT buttons may expose incomplete or ambiguous metadata; ambiguous matches intentionally fail closed rather than download the wrong file.
-- Firefox can reject a download request independently of ChatGPT resolution.
-- ChatGPT-native XPI/ZIP buttons are delegated to ChatGPT itself, so the extension can confirm the click handoff but cannot reliably prove the native transfer completed.
+1. With the previous user message already virtualized out, a previous assistant UI change could falsely complete a new submission. Submission snapshots now keep the DOM click guard separate from the monitor's known-user baseline, and preserve both through storage.
+2. Editing a previously observed earlier question could be mistaken for scrolling into history, leaving the new branch stuck. A new identity at a known earlier turn position now starts a new cycle, while known or previously unseen older history remains conservative.
 
-## Tests actually executed and passed
+The release also refreshes runtime staging on every `npm run build:xpi`, checks manifest/package/lockfile version consistency, and uses the installed manifest version in exported Markdown headers.
 
-### `npm run check`
+## Final automated verification
 
-Passed after the v0.9.4 changes, including JavaScript syntax checks, manifest/static policy checks, locale checks, and new assertions for per-file loading/error feedback.
+| Gate | Observed result |
+| --- | --- |
+| `npm run check` | Passed: JavaScript syntax, static/manifest/version checks, and i18n checks |
+| `npm run test:unit` | Passed: all pure simulations, export integration, handoff integration, and generation-state regressions |
+| `test:generation-state` within the final run | 20/20 passed |
+| `npm run test:dom` | 11/11 passed |
+| `npm run build:xpi` within `lint:amo` | Created v0.9.12 from freshly staged runtime files |
+| Mozilla addons-linter on `dist/extension` | 0 errors, 0 notices, 6 warnings |
+| Mozilla addons-linter on the generated XPI | 0 errors, 0 notices, 6 warnings |
+| Independent archive/source/staging comparison | All 29 files matched byte-for-byte; ZIP CRC passed |
 
-### `npm run test:pure`
+The unit suite includes background leases, conversation isolation, archive selection/downloads, structured and React attachment handling, saved-prompt persistence and storage-failure protection, bilingual UI, composer safety, scheduled-send background/content/manager behavior, direct downloads, recent files, dictation, generation timers/images, Markdown export, and handoff.
 
-Passed in full. This includes:
+The storage-safety test deliberately logs simulated Firefox storage-read failures. Its assertions passed: existing prompts survived and those simulated failures did not allow destructive writes.
 
-- background simulation
-- archive selection simulation
-- archive background download simulation
-- structured attachment simulation
-- React attachment simulation
-- conversation/draft scope simulation
-- custom prompt and persistence-race simulations
-- i18n simulations
-- queue/composer safety simulation
-- one-time schedule background/content/manager simulations
-- direct-download simulations
-- recent-file simulations
-- dictation queue simulation
-- generation timer / generated-image simulation
+### Generation-state regression coverage
 
-The updated direct-download tests confirm that `requestDirectDownload()` returns a structured success result for the recent-file UI. The updated native-artifact test confirms that rail clicks return delegated success feedback while still using the original ChatGPT button. The latest-file CSS regression confirms loading spinner and error-state styling are present.
+The 20 cases cover current and global response-starting markers, enabled Send controls during work, expanded history, retained historical markers, live headers beside Copy controls, unchanged DOM counts across new users, full-content fingerprints, quiet incomplete responses, post-insertion busy races in both send paths, earlier commentary Copy controls, known versus unknown assistant ownership after user unmounting, and previous-response UI changes.
 
-### `npm run prepare:lint`
+They also cover the new known-user baseline through persistence, a complete ordinary send after user virtualization, compatibility with older count-based and identity-based snapshots, an edited earlier branch finishing normally, and scrolling to previously unseen earlier history without replacing the active cycle.
 
-Executed successfully before packaging to create the runtime-only staging directory.
+### DOM integration scenarios
 
-## Dependency / jsdom / addons-linter status
+All of the following passed in the final run:
 
-`npm ci` was attempted again in this environment. It did not complete within the available execution window and had to be terminated; a partially created `node_modules` directory was removed before packaging.
+1. Sequential queued messages.
+2. Adding a message during an active run.
+3. Stopping before submission.
+4. Manual draft protection.
+5. Reload recovery without duplicate submission.
+6. Manual completion notification.
+7. Conversation isolation.
+8. Continued tool work after Send reappears.
+9. Queue button placement beside the composer plus button after image upload.
+10. Long-press scheduled-send panel and unified manager.
+11. Background-triggered scheduled submission.
 
-Therefore the following are **not claimed as passed** in this environment:
+## Review of the six linter warnings
 
-- jsdom DOM suite
-- jsdom export integration
-- jsdom handoff integration
-- Mozilla `addons-linter`
-- complete `npm run verify`
+All six warnings are `UNSAFE_VAR_ASSIGNMENT` for `innerHTML`. Each reported assignment was inspected; these sites were not introduced or changed by this release.
 
-## Real Firefox checks still recommended
+| Location | Reviewed input |
+| --- | --- |
+| `content.js`: schedule panel, queue button, preview bar, manager | Fixed extension templates with bundled Chinese/English labels. The reported assignments do not interpolate user messages or page-derived HTML. |
+| `export/direct-download.js`: download icon | One of four fixed SVG strings selected by state; filename/error text is assigned through attributes rather than inserted into the SVG markup. |
+| `export/recent-files.js`: download status icon | Fixed SVG selected by a fixed download state; error messages are assigned to `title`. |
 
-1. Click a file row whose authorization takes several seconds and confirm the right-side spinner remains visible until the request returns.
-2. Confirm successful direct download shows a green check after Firefox accepts it.
-3. Force an expired / unavailable attachment and confirm the red error icon appears and its tooltip contains the resolver/download error.
-4. Click a ChatGPT-native XPI/ZIP artifact and confirm the short spinner changes to delegated-success feedback without a duplicate adjacent icon.
-5. Confirm React rerenders do not clear a currently loading row.
+No unsafe untrusted-input path was identified at these six sites. The warnings remain visible and are not suppressed; this report does not describe the lint result as warning-free.
 
+## Verified XPI
+
+- File: `C:\Users\luo\Desktop\程式碼\chatgpt-queue-sender-firefox-v0.9.12-amo.xpi`
+- Version: **0.9.12**
+- Size: **554,557 bytes**
+- File entries: **29**
+- SHA-256: `9ce2765b9c7c6296c67cf969192c0b4348e50a121c28934322daf44d2bb6dfcc`
+- Root-level `manifest.json`: present.
+- ZIP entry paths: explicit POSIX separators; raw backslash paths: 0.
+- ZIP CRC: passed.
+- Every archived file matched both current source and staging byte-for-byte.
+- Gecko extension ID remains `chatgpt-queue-sender@local.dev`.
+- No permissions or host permissions were added.
+
+This is an **unsigned AMO submission package**, not a Mozilla-signed store build. It has not been uploaded to AMO. See [BUILD.md](./BUILD.md) for temporary loading from source and the distinction between building and signing.
+
+## Environment
+
+Validation ran against the Windows working copy with:
+
+- Node.js **v22.18.0**
+- npm **11.21.2**
+- Python **3.12.6**
+
+## Live Firefox checks still required for real-page confirmation
+
+After reloading the extension and the ChatGPT tab:
+
+1. Queue a message while thinking/tool activity is visible and the native Send button is already enabled. Confirm the queued message waits until the current final answer is complete.
+2. Send several separate messages and confirm each new user message starts a new timer, while ordinary rerenders and scrolling through history do not.
+3. Let a tool task remain quiet for more than 12 seconds; confirm it does not trigger a queued send.
+4. Edit an earlier question to create a new branch, then let it complete and confirm the queue can proceed.
+5. Reload while an already-submitted item is awaiting its response and confirm it resumes without sending that item again.
+
+The automated suite uses supplied DOM structures and simulated browser APIs. It cannot establish compatibility with every future ChatGPT UI experiment or measure actual Mozilla review/signing behavior.

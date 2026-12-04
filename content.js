@@ -60,7 +60,12 @@
       initialized: false,
       path: location.pathname,
       lastUserCount: 0,
+      lastUserKey: "",
+      lastUserTurnOrder: null,
+      seenUserKeys: new Set(),
+      seenUserTurnOrders: new Set(),
       lastAssistantCount: 0,
+      lastAssistantKey: "",
       lastAssistantSignature: "",
       pendingUser: false,
       pendingUserAt: 0,
@@ -326,6 +331,10 @@
           ? {
               userCountBefore: Number(submission.userCountBefore) || 0,
               assistantCountBefore: Number(submission.assistantCountBefore) || 0,
+              userKeyBefore: typeof submission.userKeyBefore === "string" ? submission.userKeyBefore : null,
+              knownUserKeyBefore: typeof submission.knownUserKeyBefore === "string" ? submission.knownUserKeyBefore : null,
+              assistantSignatureBefore: String(submission.assistantSignatureBefore || ""),
+              scopeKey: String(submission.scopeKey || normalizedScopeKey),
               submittedAt: Number(submission.submittedAt) || 0,
               path: String(submission.path || ""),
             }
@@ -445,7 +454,7 @@
   }
 
   function isVisible(el) {
-    if (!el) return false;
+    if (!el || el.isConnected === false || el.closest?.("[hidden], [aria-hidden='true'], [inert]")) return false;
     const rect = el.getBoundingClientRect();
     const style = window.getComputedStyle(el);
     return rect.width > 0 && rect.height > 0 && style.visibility !== "hidden" && style.display !== "none";
@@ -456,7 +465,7 @@
   }
 
   function isCqsUi(el) {
-    return Boolean(el?.closest?.("#cqs-preview-bar, #cqs-manager, #cqs-toast, #cqs-floating-button, #cqs-schedule-panel"));
+    return Boolean(el?.closest?.("[id^='cqs-'], [data-cqs-queue-button='1']"));
   }
 
   function getRunTotal() {
@@ -528,6 +537,104 @@
     return unique.find((btn) => !isDisabled(btn)) || null;
   }
 
+  function getConversationTurns() {
+    const turns = [];
+    const selectors = [
+      "[data-message-author-role='user']", "[data-message-author-role='assistant']",
+      "[data-turn='user']", "[data-turn='assistant']",
+      "[data-markdown-text-style='user-message']", "[data-markdown-text-style='assistant-message']",
+    ];
+    for (const element of document.querySelectorAll(selectors.join(","))) {
+      if (isCqsUi(element) || !isVisible(element)) continue;
+      const role = element.getAttribute("data-message-author-role")
+        || element.getAttribute("data-turn")
+        || (element.getAttribute("data-markdown-text-style") === "user-message" ? "user" : "assistant");
+      const node = element.closest("[data-testid^='conversation-turn-'], article, [data-turn='user'], [data-turn='assistant']") || element;
+      const existing = turns.find((turn) => turn.node === node && turn.role === role);
+      if (existing) {
+        if (element.hasAttribute("data-message-author-role")) existing.body = element;
+      } else {
+        turns.push({ node, body: element, role });
+      }
+    }
+    return turns;
+  }
+
+  function getLatestUserTurn() {
+    return getConversationTurns().filter((turn) => turn.role === "user").at(-1)?.node || null;
+  }
+
+  function getTurnOrder(turn) {
+    const match = String(turn?.getAttribute?.("data-testid") || "").match(/^conversation-turn-(\d+)$/);
+    return match ? Number(match[1]) : null;
+  }
+
+  function contentFingerprint(value) {
+    const text = String(value || "");
+    let hash = 2166136261;
+    for (let index = 0; index < text.length; index += 1) {
+      hash = Math.imul(hash ^ text.charCodeAt(index), 16777619);
+    }
+    return text.length + ":" + (hash >>> 0).toString(16);
+  }
+
+  function getTurnIdentity(turn, role) {
+    if (!turn) return "";
+    const body = turn.matches?.("[data-message-author-role='" + role + "']")
+      ? turn
+      : turn.querySelector?.("[data-message-author-role='" + role + "']") || turn;
+    const id = body.getAttribute?.("data-message-id") || turn.getAttribute?.("data-turn-id")
+      || turn.getAttribute?.("data-message-id") || turn.querySelector?.("[data-message-id]")?.getAttribute("data-message-id");
+    const order = getTurnOrder(turn);
+    const text = normalizeText(body.innerText || body.textContent || "");
+    const identity = id ? "id:" + id : order !== null ? "turn:" + order : "text:" + contentFingerprint(text);
+    // Edited user messages start a new response too; assistant content is fingerprinted separately.
+    return role + ":" + identity + (role === "user" && id ? ":" + contentFingerprint(text) : "");
+  }
+
+  function isCurrentResponseElement(element) {
+    if (!element || element.isConnected === false || isCqsUi(element)) return false;
+    const owner = element.closest?.("[data-testid^='conversation-turn-'], article, [data-turn='user'], [data-turn='assistant']");
+    if (!owner) return true;
+    const user = getLatestUserTurn();
+    const monitor = state.responseMonitor;
+    if (monitor.initialized && monitor.lastUserKey && getTurnIdentity(user, "user") !== monitor.lastUserKey) {
+      const order = getTurnOrder(owner);
+      if (order !== null && monitor.lastUserTurnOrder !== null) return order > monitor.lastUserTurnOrder;
+      return Boolean(monitor.lastAssistantKey && getTurnIdentity(owner, "assistant") === monitor.lastAssistantKey);
+    }
+    if (!user) return true;
+    if (owner === user || user.contains(element)) return false;
+    return Boolean(user.compareDocumentPosition(owner) & 4);
+  }
+
+  function isConversationViewCurrent() {
+    const monitor = state.responseMonitor;
+    if (!monitor.initialized || !monitor.lastUserKey) return true;
+    const user = getLatestUserTurn();
+    if (user && getTurnIdentity(user, "user") === monitor.lastUserKey) return true;
+    // The user turn may be virtualized out while its already-observed response
+    // remains mounted. Only that known assistant identity can complete the cycle.
+    const assistant = getLatestAssistantTurn();
+    return Boolean(monitor.lastAssistantKey
+      && getTurnIdentity(assistant, "assistant") === monitor.lastAssistantKey);
+  }
+
+  function isTerminalWorkElement(element) {
+    return Boolean(element.closest?.([
+      "[data-status='completed']", "[data-status='complete']", "[data-status='done']",
+      "[data-status='failed']", "[data-status='cancelled']", "[data-status='canceled']",
+      "[data-state='completed']", "[data-state='complete']", "[data-state='done']",
+    ].join(",")));
+  }
+
+  function isInActivityDetails(element, turn) {
+    for (let node = element; node && node !== turn; node = node.parentElement) {
+      if (node.previousElementSibling?.matches?.("[class~='group/activity-header']")) return true;
+    }
+    return false;
+  }
+
   function getNativeStopButton() {
     const selectors = [
       "button[data-testid='stop-button']",
@@ -551,7 +658,7 @@
 
     return [...new Set(candidates)]
       .filter((button) => {
-        if (isCqsUi(button) || button.dataset.cqsQueueButton === "1" || !isVisible(button) || button.disabled) return false;
+        if (!isCurrentResponseElement(button) || isTerminalWorkElement(button) || button.dataset.cqsQueueButton === "1" || !isVisible(button) || button.disabled) return false;
         const testid = button?.dataset?.testid || "";
         const label = [
           button?.getAttribute?.("aria-label") || "",
@@ -568,41 +675,53 @@
   }
 
   function getStreamingIndicator() {
-    return byBottomMostVisible([
+    const selectors = [
       "[data-message-author-role='assistant'][data-is-streaming='true']",
-      "[data-is-streaming='true'][data-message-author-role='assistant']",
       "[data-testid^='conversation-turn-'] [data-is-streaming='true']",
       ".result-streaming",
       "[data-message-author-role='assistant'][aria-busy='true']",
-    ]);
+    ];
+    return [...document.querySelectorAll(selectors.join(","))]
+      .find((element) => isCurrentResponseElement(element) && isVisible(element) && !isTerminalWorkElement(element)) || null;
   }
 
   function getLatestAssistantTurn() {
-    let nodes = [];
-    try {
-      nodes = [...document.querySelectorAll("[data-message-author-role='assistant']")]
-        .filter((node) => !isCqsUi(node) && isVisible(node));
-    } catch (_) {}
-    const body = nodes
-      .sort((a, b) => b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0];
-    return body?.closest?.("[data-testid^='conversation-turn-'], article, [data-turn]") || body || null;
+    const turns = getConversationTurns();
+    const userIndex = turns.findLastIndex((turn) => turn.role === "user");
+    return turns.slice(userIndex + 1).filter((turn) => turn.role === "assistant").at(-1)?.node || null;
   }
 
   function getAssistantCompletionControl() {
     const turn = getLatestAssistantTurn();
-    if (!turn) return null;
-    return byBottomMostVisible([
+    if (!turn || !isConversationViewCurrent()) return null;
+    const selectors = [
       "button[data-testid='copy-turn-action-button']",
       "button[data-testid^='copy-turn-action-button']",
       "button[aria-label*='Copy response']",
       "button[aria-label*='複製回覆']",
       "button[aria-label*='复制回复']",
-    ], turn);
+    ];
+    const segments = [...turn.querySelectorAll([
+      "[data-message-author-role='assistant']", "[data-markdown-text-style='assistant-message']",
+      "[class~='group/activity-header']", "[data-local-conversation-item-target-ids]",
+    ].join(","))].filter((element) => isVisible(element) && !isCqsUi(element));
+    const latestSegment = segments.at(-1) || turn;
+    return [...turn.querySelectorAll(selectors.join(","))]
+      .find((button) => isVisible(button) && !isCqsUi(button) && !isInActivityDetails(button, turn)
+        && (latestSegment.contains(button) || Boolean(latestSegment.compareDocumentPosition(button) & 4))) || null;
+  }
+
+  function isHistoricalWorkElement(element) {
+    const turn = getLatestAssistantTurn();
+    if (!turn || !isInActivityDetails(element, turn)) return false;
+    const completion = getAssistantCompletionControl();
+    return Boolean(completion && !element.contains(completion)
+      && (element.compareDocumentPosition(completion) & 4));
   }
 
   function isLikelyActiveWorkText(value) {
     const text = normalizeText(value);
-    if (!text || text.length > 180) return false;
+    if (!text || text.length > 220) return false;
     const english = /(?:^|\b)(?:working|thinking|reasoning|searching|browsing|reading|writing|editing|creating|updating|applying|patching|saving|downloading|uploading|inspecting|analy[sz]ing|reviewing|checking|running|executing|compiling|building|testing|installing|fetching|generating|processing|calling|using|waiting)(?:\b|\.{2,}|…)/i;
     const chinese = /(?:正在(?:工作|思考|推理|搜尋|搜索|瀏覽|浏览|讀取|读取|撰寫|撰写|編輯|编辑|分析|檢查|检查|執行|执行|編譯|编译|建置|构建|測試|测试|安裝|安装|取得|获取|產生|生成|處理|处理|呼叫|调用|等待)|(?:工作|思考|推理|搜尋|搜索|瀏覽|浏览|讀取|读取|撰寫|撰写|編輯|编辑|分析|檢查|检查|執行|执行|編譯|编译|建置|构建|測試|测试|安裝|安装|產生|生成|處理|处理|等待)中)/;
     return english.test(text) || chinese.test(text);
@@ -617,100 +736,47 @@
   }
 
   function getActiveWorkIndicator() {
+    const live = (element) => isCurrentResponseElement(element) && isVisible(element)
+      && !isTerminalWorkElement(element) && !isHistoricalWorkElement(element);
+    // This boolean attribute is present on the live ChatGPT activity header even
+    // when aria-live="off", CSS class names are hashed, and Send is already available.
+    const starting = [...document.querySelectorAll("[data-response-starting]")].find(live);
+    if (starting) return starting;
+
     const turn = getLatestAssistantTurn();
-
     const explicitSelectors = [
-      "[aria-busy='true']",
-      "[data-state='loading']",
-      "[data-state='pending']",
-      "[data-status='running']",
-      "[data-status='pending']",
-      "[data-testid*='thinking'][data-state='open']",
-      "[data-testid*='reasoning'][data-state='open']",
-      "[data-testid*='loading']",
-      "[data-testid*='progress']",
-      "progress:not([value])",
-      "[role='progressbar']:not([aria-valuenow='100'])",
-      "button[aria-label*='Stop task']",
-      "button[aria-label*='Stop tool']",
-      "button[aria-label*='Cancel task']",
-      "button[aria-label*='Cancel tool']",
-      "button[aria-label*='停止工作']",
-      "button[aria-label*='停止工具']",
-      "button[aria-label*='取消工作']",
-      "button[aria-label*='停止任务']",
-      "button[aria-label*='取消任务']",
+      "[aria-busy='true']", "[data-state='loading']", "[data-state='pending']",
+      "[data-status='running']", "[data-status='pending']",
+      "progress:not([value])", "[role='progressbar']:not([aria-valuenow='100'])",
+      "button[aria-label*='Stop task']", "button[aria-label*='Stop tool']",
+      "button[aria-label*='Cancel task']", "button[aria-label*='Cancel tool']",
+      "button[aria-label*='停止工作']", "button[aria-label*='停止工具']",
+      "button[aria-label*='取消工作']", "button[aria-label*='停止任务']", "button[aria-label*='取消任务']",
     ];
-
     if (turn) {
-      const explicit = byBottomMostVisible(explicitSelectors, turn);
+      const explicit = [turn, ...turn.querySelectorAll(explicitSelectors.join(","))]
+        .find((element) => element.matches(explicitSelectors.join(",")) && live(element));
       if (explicit) return explicit;
-
-      let candidates = [];
-      try {
-        candidates = [...turn.querySelectorAll([
-          "[role='status']",
-          "[aria-live='polite']",
-          "[aria-live='assertive']",
-          "[data-testid*='status']",
-          "[data-testid*='thinking']",
-          "[data-testid*='reasoning']",
-          "[class*='shimmer']",
-          "[class*='animate-']",
-          "[class*='animate_']",
-          "[class*='pulse']",
-          "[class*='loading']",
-          "[class*='thinking']",
-        ].join(","))];
-      } catch (_) {}
-
-      const local = candidates.find((element) => {
-        if (isCqsUi(element) || !isVisible(element)) return false;
-        const text = element.innerText || element.textContent || element.getAttribute?.("aria-label") || "";
-        const className = String(element.getAttribute?.("class") || "");
-        let animated = /(?:shimmer|animate-|animate_|pulse|loading|thinking)/i.test(className);
-        try {
-          const style = window.getComputedStyle(element);
-          animated = animated || (style.animationName && style.animationName !== "none");
-        } catch (_) {}
-        const statusSemantic = Boolean(element.matches?.("[role='status'], [aria-live], [data-testid*='status'], [data-testid*='thinking'], [data-testid*='reasoning']"));
-        if (animated && statusSemantic && normalizeText(text)) return true;
-        return animated && isLikelyActiveWorkText(text);
-      });
-      if (local) return local;
     }
 
-    // ChatGPT can render file-organization / file-processing status outside the latest
-    // assistant turn (for example in a top-left work/status region). Treat those as part
-    // of the same response cycle so the elapsed timer and queue safety stay active.
-    let globalCandidates = [];
-    try {
-      globalCandidates = [...document.querySelectorAll([
-        "[role='status']",
-        "[aria-live='polite']",
-        "[aria-live='assertive']",
-        "[data-testid*='status']",
-        "[data-testid*='progress']",
-        "[class*='shimmer']",
-        "[class*='animate-']",
-        "[class*='animate_']",
-        "[class*='pulse']",
-        "[class*='loading']",
-      ].join(","))];
-    } catch (_) {}
-
-    return globalCandidates.find((element) => {
-      if (isCqsUi(element) || !isVisible(element)) return false;
-      const text = element.innerText || element.textContent || element.getAttribute?.("aria-label") || "";
-      if (!isLikelyFileWorkText(text)) return false;
-      const className = String(element.getAttribute?.("class") || "");
-      let animated = /(?:shimmer|animate-|animate_|pulse|loading|progress)/i.test(className);
+    const candidates = [...document.querySelectorAll([
+      "[role='status']", "[aria-live='polite']", "[aria-live='assertive']",
+      "[data-testid*='status']", "[data-testid*='thinking']", "[data-testid*='reasoning']",
+      "[class*='shimmer']", "[class*='animate-']", "[class*='animate_']", "[class*='pulse']",
+    ].join(","))];
+    return candidates.find((element) => {
+      if (!live(element)) return false;
+      const text = element.innerText || element.textContent || element.getAttribute("aria-label") || "";
+      if (!isLikelyActiveWorkText(text) && !isLikelyFileWorkText(text)) return false;
+      const semantic = element.matches("[role='status'], [aria-live], [data-testid*='status']");
+      const className = String(element.getAttribute("class") || "");
+      let animated = /(?:shimmer|animate-|animate_|pulse)/i.test(className);
       try {
-        const style = window.getComputedStyle(element);
-        animated = animated || (style.animationName && style.animationName !== "none");
+        const animation = window.getComputedStyle(element).animationName;
+        animated = animated || Boolean(animation && animation !== "none");
       } catch (_) {}
-      const statusSemantic = Boolean(element.matches?.("[role='status'], [aria-live], [data-testid*='status'], [data-testid*='progress']"));
-      return animated || statusSemantic;
+      // An expanded reasoning/history panel is not an active operation.
+      return semantic || animated;
     }) || null;
   }
 
@@ -883,25 +949,14 @@
   }
 
   function getLatestConversationRole() {
-    let nodes = [];
-    try {
-      nodes = [...document.querySelectorAll("[data-message-author-role='user'], [data-message-author-role='assistant']")]
-        .filter((node) => !isCqsUi(node) && isVisible(node));
-    } catch (_) {}
-    const last = nodes[nodes.length - 1];
-    const role = String(last?.getAttribute?.("data-message-author-role") || last?.dataset?.messageAuthorRole || "").toLowerCase();
-    return role === "user" || role === "assistant" ? role : "";
+    return getConversationTurns().at(-1)?.role || "";
   }
 
   function getConversationCounts() {
-    const uniqueTurns = (selector) => {
-      const nodes = [...document.querySelectorAll(selector)].filter((node) => !isCqsUi(node));
-      const turns = new Set(nodes.map((node) => node.closest("[data-testid^='conversation-turn-'], article, [data-turn]") || node));
-      return turns.size;
-    };
+    const turns = getConversationTurns();
     return {
-      user: uniqueTurns("[data-message-author-role='user']"),
-      assistant: uniqueTurns("[data-message-author-role='assistant']"),
+      user: turns.filter((turn) => turn.role === "user").length,
+      assistant: turns.filter((turn) => turn.role === "assistant").length,
     };
   }
 
@@ -910,20 +965,15 @@
   }
 
   function getLastAssistantText(max = 220) {
-    let nodes = [];
-    try {
-      nodes = [...document.querySelectorAll("[data-message-author-role='assistant']")]
-        .filter((node) => !isCqsUi(node));
-    } catch (_) {}
-    const last = nodes[nodes.length - 1];
-    const clean = normalizeText(last?.innerText || last?.textContent || "");
-    if (!clean) return "";
-    return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+    const turn = getLatestAssistantTurn();
+    const clean = normalizeText(turn?.innerText || turn?.textContent || "");
+    return clean.length > max ? clean.slice(0, max) + "…" : clean;
   }
 
   function getLastAssistantSignature() {
-    const preview = getLastAssistantText(260);
-    return preview ? `${getConversationCounts().assistant}:${preview}` : "";
+    const turn = getLatestAssistantTurn();
+    if (!turn) return "";
+    return getTurnIdentity(turn, "assistant") + ":" + contentFingerprint(turn.innerText || turn.textContent || "");
   }
 
   function isPageForeground() {
@@ -1000,26 +1050,37 @@
 
   function resetResponseMonitor({ keepBusy = false, preserveCycle = false } = {}) {
     const monitor = state.responseMonitor;
-    const counts = getConversationCounts();
-    const previousStartedAt = Number(monitor.cycleStartedAt) || 0;
-    const previousLastCompletedAt = Number(monitor.lastCompletedAt) || 0;
-    const busyNow = keepBusy && hasBusyEvidence();
+    const previous = { ...monitor };
+    const turns = getConversationTurns();
+    const user = turns.filter((turn) => turn.role === "user").at(-1)?.node || null;
+    const preserve = preserveCycle && Boolean(previous.cycleStartedAt);
+    const now = Date.now();
     monitor.initialized = true;
     monitor.path = location.pathname;
-    monitor.lastUserCount = counts.user;
-    monitor.lastAssistantCount = counts.assistant;
+    monitor.lastUserKey = getTurnIdentity(user, "user") || (preserve ? previous.lastUserKey : "");
+    monitor.lastUserTurnOrder = getTurnOrder(user) ?? (preserve ? previous.lastUserTurnOrder : null);
+    monitor.seenUserKeys = preserve ? previous.seenUserKeys : new Set();
+    monitor.seenUserTurnOrders = preserve ? previous.seenUserTurnOrders : new Set();
+    for (const turn of turns.filter((entry) => entry.role === "user")) {
+      monitor.seenUserKeys.add(getTurnIdentity(turn.node, "user"));
+      const order = getTurnOrder(turn.node);
+      if (order !== null) monitor.seenUserTurnOrders.add(order);
+    }
+    monitor.lastUserCount = turns.filter((turn) => turn.role === "user").length;
+    monitor.lastAssistantCount = turns.filter((turn) => turn.role === "assistant").length;
+    monitor.lastAssistantKey = getTurnIdentity(getLatestAssistantTurn(), "assistant") || (preserve ? previous.lastAssistantKey : "");
     monitor.lastAssistantSignature = getLastAssistantSignature();
-    monitor.pendingUser = false;
-    monitor.pendingUserAt = 0;
-    monitor.active = Boolean(busyNow);
-    monitor.activitySeen = monitor.active;
-    monitor.assistantSeen = false;
+    const busyNow = Boolean(keepBusy && hasBusyEvidence());
+    const awaitingCompletion = Boolean(user && !getAssistantCompletionControl());
+    monitor.active = busyNow || awaitingCompletion || (preserve && previous.active);
+    monitor.pendingUser = awaitingCompletion || (preserve && previous.pendingUser);
+    monitor.pendingUserAt = monitor.pendingUser ? (preserve && previous.pendingUserAt || now) : 0;
+    monitor.activitySeen = busyNow || (preserve && previous.activitySeen);
+    monitor.assistantSeen = Boolean(monitor.active && getLatestAssistantTurn());
     monitor.stableIdleTicks = 0;
-    monitor.cycleStartedAt = preserveCycle && previousStartedAt
-      ? previousStartedAt
-      : (monitor.active ? Date.now() : 0);
-    monitor.lastAssistantChangeAt = monitor.active ? Date.now() : 0;
-    monitor.lastCompletedAt = preserveCycle ? previousLastCompletedAt : 0;
+    monitor.cycleStartedAt = preserve ? previous.cycleStartedAt : monitor.active ? now : 0;
+    monitor.lastAssistantChangeAt = preserve ? previous.lastAssistantChangeAt : monitor.active ? now : 0;
+    monitor.lastCompletedAt = preserve ? previous.lastCompletedAt : 0;
   }
 
   function responseMonitorTick() {
@@ -1028,66 +1089,83 @@
       const previousConversationId = getConversationId(monitor.path);
       const nextConversationId = getConversationId(location.pathname);
       const draftRouteBecameConversation = !previousConversationId && Boolean(nextConversationId);
-      const preserveCycle = draftRouteBecameConversation && Boolean(monitor.cycleStartedAt || monitor.pendingUser || monitor.active);
-      resetResponseMonitor({ keepBusy: true, preserveCycle });
+      resetResponseMonitor({ keepBusy: true, preserveCycle: draftRouteBecameConversation && Boolean(monitor.cycleStartedAt) });
       return;
     }
 
+    const turns = getConversationTurns();
+    const user = turns.filter((turn) => turn.role === "user").at(-1)?.node || null;
+    const userKey = getTurnIdentity(user, "user");
+    const userOrder = getTurnOrder(user);
     const counts = getConversationCounts();
-    const signature = getLastAssistantSignature();
-    const busy = hasBusyEvidence();
-    const userIncreased = counts.user > monitor.lastUserCount;
-    const assistantIncreased = counts.assistant > monitor.lastAssistantCount;
-    const assistantChanged = Boolean(signature && signature !== monitor.lastAssistantSignature);
     const now = Date.now();
+    const olderTurn = userOrder !== null && monitor.lastUserTurnOrder !== null && userOrder < monitor.lastUserTurnOrder;
+    // Editing an earlier prompt replaces a known turn with a new identity. An
+    // unseen older ordinal alone can instead be history mounted by scrolling.
+    const replacedEarlierTurn = olderTurn && monitor.seenUserTurnOrders.has(userOrder);
+    const newUser = Boolean(userKey && userKey !== monitor.lastUserKey
+      && (!olderTurn || replacedEarlierTurn) && !monitor.seenUserKeys.has(userKey));
+    for (const turn of turns.filter((entry) => entry.role === "user")) {
+      monitor.seenUserKeys.add(getTurnIdentity(turn.node, "user"));
+      const order = getTurnOrder(turn.node);
+      if (order !== null) monitor.seenUserTurnOrders.add(order);
+    }
 
-    if (userIncreased) {
+    if (newUser) {
+      monitor.lastUserKey = userKey;
+      monitor.lastUserTurnOrder = userOrder;
+      monitor.active = true;
       monitor.pendingUser = true;
       monitor.pendingUserAt = now;
+      monitor.activitySeen = false;
+      monitor.assistantSeen = false;
       monitor.stableIdleTicks = 0;
-      // A new user turn is the authoritative start of a new generation cycle. Once set,
-      // ordinary UI actions/rerenders must not reset this timestamp.
       monitor.cycleStartedAt = now;
+      monitor.lastAssistantChangeAt = 0;
+      monitor.lastAssistantKey = "";
+      monitor.lastAssistantSignature = "";
       monitor.lastCompletedAt = 0;
     }
 
+    // A virtualized history view can temporarily show only older messages.
+    // Keep the known current cycle rather than treating scrollback as a new send.
+    if (!isConversationViewCurrent()) return;
+
+    const signature = getLastAssistantSignature();
+    const assistantKey = getTurnIdentity(getLatestAssistantTurn(), "assistant");
+    if (assistantKey) monitor.lastAssistantKey = assistantKey;
+    const assistantChanged = Boolean(signature && signature !== monitor.lastAssistantSignature);
+    const busy = hasBusyEvidence();
     if (busy) {
       if (!monitor.active) {
         monitor.active = true;
-        if (!monitor.cycleStartedAt) monitor.cycleStartedAt = now;
+        monitor.pendingUser = true;
+        monitor.pendingUserAt = now;
+        monitor.cycleStartedAt = now;
+        monitor.lastCompletedAt = 0;
+        monitor.assistantSeen = false;
       }
       monitor.activitySeen = true;
       monitor.stableIdleTicks = 0;
     }
-
-    if ((assistantIncreased || assistantChanged) && (monitor.active || monitor.pendingUser)) {
+    if (assistantChanged && (monitor.active || monitor.pendingUser)) {
       monitor.active = true;
       monitor.assistantSeen = true;
       monitor.lastAssistantChangeAt = now;
       monitor.stableIdleTicks = 0;
-      if (!monitor.cycleStartedAt) monitor.cycleStartedAt = now;
     }
 
-    if (monitor.pendingUser && !monitor.active && now - monitor.pendingUserAt > 10 * 60 * 1000) {
-      monitor.pendingUser = false;
-      monitor.pendingUserAt = 0;
-    }
-
+    const completionControl = getAssistantCompletionControl();
+    if (monitor.active && signature && completionControl) monitor.assistantSeen = true;
     if (monitor.active && !busy) {
-      const completionControl = getAssistantCompletionControl();
-      const stableFallback = monitor.assistantSeen
-        && monitor.lastAssistantChangeAt > 0
-        && now - monitor.lastAssistantChangeAt >= 12000;
-      if ((monitor.activitySeen || monitor.assistantSeen) && monitor.assistantSeen && isComposerReadyForQueue() && (completionControl || stableFallback)) {
+      if (monitor.assistantSeen && completionControl && isComposerReadyForQueue()) {
         monitor.stableIdleTicks += 1;
         if (monitor.stableIdleTicks >= 3) {
           monitor.active = false;
           monitor.pendingUser = false;
           monitor.pendingUserAt = 0;
           monitor.activitySeen = false;
-          monitor.assistantSeen = false;
           monitor.stableIdleTicks = 0;
-          monitor.lastAssistantChangeAt = 0;
           monitor.lastCompletedAt = now;
           notifyResponseCompleted();
         }
@@ -1095,7 +1173,6 @@
         monitor.stableIdleTicks = 0;
       }
     }
-
     monitor.lastUserCount = counts.user;
     monitor.lastAssistantCount = counts.assistant;
     monitor.lastAssistantSignature = signature;
@@ -2306,26 +2383,36 @@
     throw new Error(errorMessage);
   }
 
+  function isConversationReadyToSubmit() {
+    if (!isComposerReadyForQueue() || !isConversationViewCurrent()) return false;
+    const latestRole = getLatestConversationRole();
+    if (latestRole === "assistant") return Boolean(getAssistantCompletionControl());
+    if (latestRole === "user") return false;
+    return !state.responseMonitor.active && !state.responseMonitor.pendingUser;
+  }
+
   async function waitUntilReadyBeforeSend(timeoutMs = 30 * 60 * 1000) {
     const start = Date.now();
     let stableTicks = 0;
-    let lastSignature = getLastAssistantSignature();
-    let lastAssistantChangeAt = Date.now();
+    let lastSignature = "";
+    let lastUserKey = "";
     while (Date.now() - start < timeoutMs) {
       throwIfAborted();
-      const now = Date.now();
+      if (normalizeText(getComposerText())) {
+        throw new Error(tr("偵測到 ChatGPT 輸入框已有未加入的文字。為避免覆蓋，佇列已暫停；請先將該文字加入佇列或清空輸入框後重試。", "Unqueued text is already in the ChatGPT composer. The queue was paused to avoid overwriting it. Queue or clear that text, then retry."));
+      }
+      responseMonitorTick();
       const signature = getLastAssistantSignature();
-      if (signature !== lastSignature) {
+      const userKey = getTurnIdentity(getLatestUserTurn(), "user");
+      if (signature !== lastSignature || userKey !== lastUserKey) {
         lastSignature = signature;
-        lastAssistantChangeAt = now;
+        lastUserKey = userKey;
         stableTicks = 0;
       }
-      const latestRole = getLatestConversationRole();
-      const assistantSettled = latestRole !== "assistant"
-        || Boolean(getAssistantCompletionControl())
-        || now - lastAssistantChangeAt >= 12000;
-      const conversationSettled = latestRole !== "user" && assistantSettled;
-      if (isComposerReadyForQueue() && conversationSettled) {
+      // A tool can work silently for minutes. Text stability and an enabled Send
+      // button never substitute for a completion control on the current response.
+      const conversationSettled = isConversationReadyToSubmit();
+      if (conversationSettled) {
         stableTicks += 1;
         if (stableTicks >= 3) return;
       } else {
@@ -2334,26 +2421,47 @@
       renderUi();
       await wait(650);
     }
-    throw new Error(tr("等待 ChatGPT 可送出狀態逾時。你可以停止佇列後重新整理頁面再試。", "Timed out waiting for ChatGPT to become ready. Stop the queue, refresh the page, and try again."));
+    throw new Error(tr("尚未確認 ChatGPT 已完成回覆，佇列已暫停。請確認回覆完成後再繼續。", "ChatGPT response completion could not be confirmed. The queue is paused; confirm the response is finished before continuing."));
   }
 
   function makeSubmissionSnapshot() {
     const counts = getConversationCounts();
+    const userKey = getTurnIdentity(getLatestUserTurn(), "user");
     return {
       userCountBefore: counts.user,
       assistantCountBefore: counts.assistant,
+      // The DOM key guards the final click; the known key survives virtualization
+      // and identifies which user must change before this submission can finish.
+      userKeyBefore: userKey,
+      knownUserKeyBefore: state.responseMonitor.lastUserKey || userKey,
       assistantSignatureBefore: getLastAssistantSignature(),
+      scopeKey: getScopeKeyForLocation(),
       submittedAt: Date.now(),
       path: location.pathname,
     };
+  }
+
+  function assertReadyForSubmission(snapshot, expectedText) {
+    throwIfAborted();
+    if (getScopeKeyForLocation() !== snapshot.scopeKey
+      || getTurnIdentity(getLatestUserTurn(), "user") !== snapshot.userKeyBefore
+      || getLastAssistantSignature() !== snapshot.assistantSignatureBefore
+      || !isConversationReadyToSubmit()) {
+      throw new Error(tr("ChatGPT 的工作狀態已改變，尚未送出這則訊息。佇列已暫停，請等目前回覆完成後再繼續。", "ChatGPT's work state changed before submission. This message was not sent. The queue is paused; wait for the current response to finish before continuing."));
+    }
+    if (normalizeText(getComposerText()) !== normalizeText(expectedText)) {
+      throw new Error(tr("輸入框內容在送出前已改變，為避免誤送，已保留目前文字並暫停佇列。", "The composer changed before submission. Its current text was preserved and the queue was paused to avoid sending the wrong message."));
+    }
   }
 
   function isSubmissionConfirmed(snapshot) {
     const counts = getConversationCounts();
     const currentText = normalizeText(getComposerText());
     const inputCleared = !currentText;
-    const userTurnAdded = counts.user > snapshot.userCountBefore;
-    return inputCleared || userTurnAdded || hasBusyEvidence();
+    const userKey = getTurnIdentity(getLatestUserTurn(), "user");
+    const userTurnAdded = Boolean(userKey && userKey !== snapshot.userKeyBefore)
+      || counts.user > snapshot.userCountBefore;
+    return inputCleared || userTurnAdded;
   }
 
   function dispatchEnterFallback(input) {
@@ -2377,7 +2485,8 @@
       await wait(250);
     }
 
-    if (normalizeText(getComposerText()) === normalizeText(expectedText) && !hasBusyEvidence()) {
+    if (normalizeText(getComposerText()) === normalizeText(expectedText)) {
+      assertReadyForSubmission(snapshot, expectedText);
       dispatchEnterFallback(input);
     }
 
@@ -2393,58 +2502,45 @@
   async function waitForResponseFinished(submission, timeoutMs = 30 * 60 * 1000) {
     const start = Date.now();
     let stableIdleTicks = 0;
-    let activitySeen = hasBusyEvidence();
     let assistantProgressSeen = false;
     let lastSignature = getLastAssistantSignature();
-    let lastAssistantChangeAt = Date.now();
 
     while (Date.now() - start < timeoutMs) {
       if (state.activeRunScope && getScopeKeyForLocation() !== state.activeRunScope) state.abort = true;
       if (state.abort) return false;
 
-      const now = Date.now();
+      responseMonitorTick();
       const counts = getConversationCounts();
       const signature = getLastAssistantSignature();
       const signatureChanged = Boolean(signature && signature !== lastSignature);
       const assistantAdded = counts.assistant > (submission?.assistantCountBefore || 0);
-      const differsFromBefore = Boolean(signature && signature !== String(submission?.assistantSignatureBefore || ""));
-      if (assistantAdded || (signatureChanged && differsFromBefore)) {
-        assistantProgressSeen = true;
-        // A refresh may happen after the response has already completed.
-        // In that case there is no longer a stop/streaming indicator to prove
-        // activity, but a new assistant turn relative to the saved submission
-        // snapshot is itself reliable evidence that the response progressed.
-        activitySeen = true;
-      }
-      if (signatureChanged) {
-        activitySeen = true;
+      const differsFromBefore = Boolean(submission?.assistantSignatureBefore
+        && signature && signature !== submission.assistantSignatureBefore);
+      const userKeyBefore = typeof submission?.knownUserKeyBefore === "string"
+        ? submission.knownUserKeyBefore : submission?.userKeyBefore;
+      const hasUserIdentity = typeof userKeyBefore === "string";
+      const newUserObserved = hasUserIdentity
+        ? Boolean(state.responseMonitor.lastUserKey && state.responseMonitor.lastUserKey !== userKeyBefore)
+        : counts.user > (submission?.userCountBefore || 0);
+      if (newUserObserved && (assistantAdded || differsFromBefore || signatureChanged)) assistantProgressSeen = true;
+      if (signature !== lastSignature) {
         lastSignature = signature;
-        lastAssistantChangeAt = now;
         stableIdleTicks = 0;
       }
 
-      if (hasBusyEvidence()) {
-        activitySeen = true;
-        stableIdleTicks = 0;
-      } else {
-        const completionControl = getAssistantCompletionControl();
-        const stableFallback = assistantProgressSeen && now - lastAssistantChangeAt >= 12000;
-        if (activitySeen && assistantProgressSeen && isComposerReadyForQueue() && (completionControl || stableFallback)) {
-          stableIdleTicks += 1;
-          if (stableIdleTicks >= 3) {
-            notifyResponseCompleted();
-            return true;
-          }
-        } else {
-          stableIdleTicks = 0;
+      if (assistantProgressSeen && isConversationReadyToSubmit() && getAssistantCompletionControl()) {
+        stableIdleTicks += 1;
+        if (stableIdleTicks >= 3) {
+          notifyResponseCompleted();
+          return true;
         }
+      } else {
+        stableIdleTicks = 0;
       }
-
       renderUi();
       await wait(650);
     }
-
-    throw new Error(tr("等待 ChatGPT 回覆完成逾時。你可以手動停止後再重試。", "Timed out waiting for the ChatGPT response to finish. Stop manually and retry."));
+    throw new Error(tr("尚未確認 ChatGPT 回覆完成，佇列已暫停並保留已送出狀態。確認完成後可再繼續。", "ChatGPT response completion could not be confirmed. The queue is paused and the submitted state was preserved. Continue after confirming completion."));
   }
 
   async function sendScheduledText(payload) {
@@ -2467,6 +2563,7 @@
 
     state.scheduledSendActive = true;
     let leaseAcquired = false;
+    let composerInserted = false;
     try {
       await waitFor(() => getComposerInput(), 10000, tr("找不到 ChatGPT 輸入框。", "The ChatGPT composer could not be found."), 200);
       await waitUntilReadyBeforeSend(15000);
@@ -2485,26 +2582,32 @@
         return { ok: false, message: tr("同一聊天室正在另一個分頁執行佇列，為避免重複或衝突，本次定時發送失敗。", "The same conversation is running a queue in another tab. The scheduled send failed to avoid duplicates or conflicts.") };
       }
       leaseAcquired = true;
+      if (normalizeText(getComposerText())) {
+        return { ok: false, message: tr("輸入框已有未送出的文字，為避免覆蓋，本次定時發送失敗。", "There is already unsent text in the composer. The scheduled send failed to avoid overwriting it.") };
+      }
 
+      const snapshot = makeSubmissionSnapshot();
       const input = setComposerText(text);
+      composerInserted = true;
       await wait(450);
       if (getScopeKeyForLocation() !== scopeKey || state.running) {
         clearComposerIfMatches(text);
         return { ok: false, message: tr("發送前聊天室或佇列狀態已改變，本次定時發送取消。", "The conversation or queue state changed before submission, so the scheduled send was canceled.") };
       }
 
-      const snapshot = makeSubmissionSnapshot();
+      assertReadyForSubmission(snapshot, text);
       const send = await waitFor(
         () => getSendButton(true),
         10000,
         tr("送出按鈕沒有變成可點擊狀態。", "The send button did not become available."),
         250,
       );
+      assertReadyForSubmission(snapshot, text);
       send.click();
       await waitForSubmissionConfirmed(snapshot, text, input);
       return { ok: true, submittedAt: Date.now() };
     } catch (error) {
-      clearComposerIfMatches(text);
+      if (composerInserted) clearComposerIfMatches(text);
       return {
         ok: false,
         message: error?.message || tr("定時訊息沒有成功送出。", "The scheduled message was not sent."),
@@ -2544,12 +2647,14 @@
     storageSet(state);
     renderUi();
 
+    const snapshot = makeSubmissionSnapshot();
     const input = setComposerText(item.text);
     await wait(450);
     throwIfAborted();
 
-    const snapshot = makeSubmissionSnapshot();
+    assertReadyForSubmission(snapshot, item.text);
     const send = await waitFor(() => getSendButton(true), 15000, tr("送出按鈕沒有變成可點擊。請確認帳號沒有達到使用限制，或頁面不是正在產生回覆。", "The send button did not become available. Check account limits and make sure ChatGPT is not still generating a response."), 250);
+    assertReadyForSubmission(snapshot, item.text);
     send.click();
 
     await waitForSubmissionConfirmed(snapshot, item.text, input);
@@ -2681,7 +2786,7 @@
       if (error instanceof QueueAbortError) {
         stopped = true;
         if (state.queue[0]) {
-          clearComposerIfMatches(state.queue[0].text);
+          if (state.queue[0].status === "sending") clearComposerIfMatches(state.queue[0].text);
           state.queue[0].status = "pending";
           state.queue[0].submission = null;
         }
@@ -2692,7 +2797,7 @@
         failed = true;
         if (state.queue[0]) {
           if (state.queue[0].status !== "awaiting-response") {
-            clearComposerIfMatches(state.queue[0].text);
+            if (state.queue[0].status === "sending") clearComposerIfMatches(state.queue[0].text);
             state.queue[0].status = "pending";
             state.queue[0].submission = null;
           }
@@ -2872,6 +2977,7 @@
       const monitor = state.responseMonitor;
       return {
         active: Boolean(monitor.active),
+        phase: monitor.active || monitor.pendingUser ? (hasBusyEvidence() ? "working" : "waiting") : "idle",
         startedAt: Number(monitor.cycleStartedAt) || 0,
         assistantSeen: Boolean(monitor.assistantSeen),
         pendingUser: Boolean(monitor.pendingUser),
